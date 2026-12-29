@@ -16,7 +16,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import selectinload, sessionmaker
 
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
@@ -104,6 +104,7 @@ async def _browse_locations(session: TelnetSession) -> None:
             u = db.get(User, user_id)
             locations = db.scalars(
                 select(Location)
+                .options(selectinload(Location.parent), selectinload(Location.collection))
                 .join(Collection, Location.collection_id == Collection.id)
                 .where(_auth_filter(u, Collection))
                 .order_by(Collection.name, Location.name)

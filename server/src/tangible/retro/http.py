@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import logging
 import urllib.parse
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
@@ -24,6 +25,15 @@ from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm import sessionmaker
 
 from tangible.db import get_engine
+from tangible.retro.access import (
+    can_edit,
+    can_edit_chore,
+    can_view,
+    get_user,
+    in_users_collections,
+)
+from tangible.retro.html_gen import Markup, _e, action_button
+from tangible.retro.html_gen import link as link_to
 
 if TYPE_CHECKING:
     from tangible.config import Settings
@@ -59,10 +69,8 @@ def _make_handler(settings: Settings):
         except Exception:
             log.exception("Retro HTTP handler error from %s", ip)
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 writer.close()
-            except Exception:
-                pass
 
     return handle
 
@@ -106,8 +114,8 @@ async def _handle_request(
                 k, _, v = line.partition(":")
                 headers[k.strip().lower()] = v.strip()
 
-        # Respect X-Forwarded-For for reverse-proxy deployments
-        if "x-forwarded-for" in headers:
+        # Only a trusted proxy may name the client: bans are per address
+        if settings.behind_proxy and "x-forwarded-for" in headers:
             ip = headers["x-forwarded-for"].split(",")[0].strip()
 
         # Check ban status before processing credentials
@@ -117,7 +125,7 @@ async def _handle_request(
             ban = is_banned(db, ip, "http")
             if ban is not True and ban is not False:
                 # ban is a datetime (expiry)
-                wait_secs = max(0, int((ban - datetime.utcnow()).total_seconds()))
+                wait_secs = max(0, int((ban - datetime.now(UTC)).total_seconds()))
                 msg = f"Access temporarily blocked. Try again in {wait_secs} seconds.".encode()
                 _send(writer, _status(403), msg)
                 return
@@ -155,19 +163,15 @@ async def _handle_request(
         # Parse POST body if applicable
         post_data: dict[str, list[str]] = {}
         if method == "POST" and body_part:
-            try:
+            with contextlib.suppress(Exception):
                 post_data = urllib.parse.parse_qs(body_part.decode("utf-8", errors="replace"))
-            except Exception:
-                pass
 
         await _dispatch(writer, method, path, query, post_data, username, settings)
 
     except Exception:
         log.exception("Error parsing retro HTTP request from %s", ip)
-        try:
+        with contextlib.suppress(Exception):
             _send(writer, _status(500), b"Internal Server Error")
-        except Exception:
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +227,7 @@ async def _dispatch(
         parts = path.split("/")
         item_id = parts[2] if len(parts) > 2 else ""
         with Session() as db:
-            data = _serve_photo(db, item_id, "gif", settings)
+            data = _serve_photo(db, username, item_id, "gif", settings)
         if data:
             _send(writer, _status(200, "image/gif"), data)
         else:
@@ -233,7 +237,7 @@ async def _dispatch(
         parts = path.split("/")
         item_id = parts[2] if len(parts) > 2 else ""
         with Session() as db:
-            data = _serve_photo(db, item_id, "jpeg", settings)
+            data = _serve_photo(db, username, item_id, "jpeg", settings)
         if data:
             _send(writer, _status(200, "image/jpeg"), data)
         else:
@@ -440,19 +444,15 @@ async def _dispatch(
 
 def _page_home(db: DBSession, username: str) -> bytes:
     from tangible.models.collection import Collection
-    from tangible.models.user import User
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()
 
     body = "<P>Welcome to <B>Tangible IMS</B> &mdash; Your Personal Inventory System.</P>\n"
@@ -461,7 +461,7 @@ def _page_home(db: DBSession, username: str) -> bytes:
     if colls:
         body += table_start(["Collection", "Description"])
         for c in colls:
-            link = f'<A HREF="/collections/{c.id}">{c.name}</A>'
+            link = link_to(f"/collections/{c.id}", c.name)
             body += table_row([link, c.description or ""])
         body += table_end()
     else:
@@ -473,25 +473,21 @@ def _page_home(db: DBSession, username: str) -> bytes:
 def _page_collections(db: DBSession, username: str) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.item import Item
-    from tangible.models.user import User
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        ).order_by(Collection.name)
+        select(Collection).where(in_users_collections(user)).order_by(Collection.name)
     ).all()
 
     body = table_start(["Collection", "Description", "Items"])
     for c in colls:
         count = db.scalar(select(func.count(Item.id)).where(Item.collection_id == c.id)) or 0
-        link = f'<A HREF="/collections/{c.id}">{c.name}</A>'
+        link = link_to(f"/collections/{c.id}", c.name)
         body += table_row([link, c.description or "", str(count)])
     body += table_end()
     body += '\n<P><A HREF="/items/new">[ + Add Item ]</A></P>\n'
@@ -507,7 +503,6 @@ def _page_collection(
 ) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.item import Item
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
         form_end,
         form_start,
@@ -521,9 +516,9 @@ def _page_collection(
         table_start,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     coll = db.get(Collection, collection_id)
-    if coll is None:
+    if coll is None or not can_view(db, user, collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Collection not found")
 
@@ -536,9 +531,9 @@ def _page_collection(
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.scalars(stmt.offset(page_num * _ITEMS_PER_PAGE).limit(_ITEMS_PER_PAGE)).all()
 
-    body = f"<H3>{coll.name}</H3>\n"
+    body = f"<H3>{_e(coll.name)}</H3>\n"
     if coll.description:
-        body += f"<P>{coll.description}</P>\n"
+        body += f"<P>{_e(coll.description)}</P>\n"
 
     # Search form
     body += form_start(f"/collections/{collection_id}", "GET")
@@ -546,13 +541,13 @@ def _page_collection(
     body += input_text("q", "Search", value=search, size=30)
     body += input_submit("Search")
     body += form_end()
-    body += f'<P><A HREF="/items/new?collection_id={collection_id}">[ + Add Item ]</A></P>\n'
+    body += f'<P><A HREF="/items/new?collection_id={_e(collection_id)}">[ + Add Item ]</A></P>\n'
     body += "<HR>\n"
 
     if items:
         body += table_start(["Title", "Category", "Condition", "Qty"])
         for item in items:
-            link = f'<A HREF="/items/{item.id}">{item.title}</A>'
+            link = link_to(f"/items/{item.id}", item.title)
             cat = item.category.name if item.category else ""
             body += table_row([link, cat, item.condition or "", str(item.quantity or 1)])
         body += table_end()
@@ -569,7 +564,7 @@ def _page_item(db: DBSession, username: str, item_id: str) -> bytes:
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     item = db.get(Item, item_id)
-    if item is None:
+    if item is None or not can_view(db, get_user(db, username), item.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Item not found")
 
@@ -602,7 +597,7 @@ def _page_item(db: DBSession, username: str, item_id: str) -> bytes:
     ]
     for label, value in fields:
         if value:
-            body += table_row([f"<B>{label}</B>", value])
+            body += table_row([Markup(f"<B>{label}</B>"), value])
     body += table_end()
 
     back_url = f"/collections/{item.collection_id}" if item.collection_id else "/collections"
@@ -621,7 +616,6 @@ def _page_search(
 ) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.item import Item
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
         form_end,
         form_start,
@@ -634,7 +628,7 @@ def _page_search(
         table_start,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
@@ -650,10 +644,7 @@ def _page_search(
 
     # Get collections the user can access
     user_colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()
     coll_ids = [c.id for c in user_colls]
 
@@ -666,12 +657,12 @@ def _page_search(
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.scalars(stmt.offset(page_num * _ITEMS_PER_PAGE).limit(_ITEMS_PER_PAGE)).all()
 
-    body += f"<P>Found <B>{total}</B> result(s) for &quot;{search}&quot;.</P>\n"
+    body += f"<P>Found <B>{total}</B> result(s) for &quot;{_e(search)}&quot;.</P>\n"
 
     if items:
         body += table_start(["Title", "Collection", "Condition"])
         for item in items:
-            link = f'<A HREF="/items/{item.id}">{item.title}</A>'
+            link = link_to(f"/items/{item.id}", item.title)
             coll_name = item.collection.name if item.collection else ""
             body += table_row([link, coll_name, item.condition or ""])
         body += table_end()
@@ -683,7 +674,6 @@ def _page_search(
 def _page_new_item(db: DBSession, username: str, collection_id: str) -> bytes:
     from tangible.models.category import Category
     from tangible.models.collection import Collection
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
         form_end,
         form_start,
@@ -695,16 +685,13 @@ def _page_new_item(db: DBSession, username: str, collection_id: str) -> bytes:
         select_field,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        ).order_by(Collection.name)
+        select(Collection).where(in_users_collections(user)).order_by(Collection.name)
     ).all()
     coll_options = [("", "-- Select --")] + [(c.id, c.name) for c in colls]
 
@@ -730,9 +717,8 @@ def _action_create_item(
     db: DBSession, username: str, p, settings: Settings
 ) -> bytes | str:
     from tangible.models.item import Item
-    from tangible.models.user import User
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
@@ -743,7 +729,15 @@ def _action_create_item(
         return error_page("Validation Error", "Title is required.")
 
     coll_id = p("collection_id_sel") or p("collection_id") or None
+    if not can_edit(db, user, coll_id):
+        from tangible.retro.html_gen import error_page
+        return error_page("Validation Error", "Choose a collection you can edit.")
     cat_id = p("category_id") or None
+
+    try:
+        quantity = int(p("quantity") or "1")
+    except ValueError:
+        quantity = 1
 
     from tangible.models.base import ulid_str
     item = Item(
@@ -752,7 +746,7 @@ def _action_create_item(
         subtitle=p("subtitle").strip() or None,
         notes=p("notes").strip() or None,
         condition=p("condition").strip() or None,
-        quantity=int(p("quantity") or "1"),
+        quantity=quantity,
         collection_id=coll_id,
         category_id=cat_id,
     )
@@ -776,7 +770,7 @@ def _page_edit_item(db: DBSession, username: str, item_id: str) -> bytes:
     )
 
     item = db.get(Item, item_id)
-    if item is None:
+    if item is None or not can_edit(db, get_user(db, username), item.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Item not found")
 
@@ -804,7 +798,7 @@ def _action_edit_item(
     from tangible.models.item import Item
 
     item = db.get(Item, item_id)
-    if item is None:
+    if item is None or not can_edit(db, get_user(db, username), item.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Item not found")
 
@@ -817,10 +811,8 @@ def _action_edit_item(
     item.subtitle = p("subtitle").strip() or None
     item.notes = p("notes").strip() or None
     item.condition = p("condition").strip() or None
-    try:
+    with contextlib.suppress(ValueError):
         item.quantity = int(p("quantity") or "1")
-    except ValueError:
-        pass
     cat_id = p("category_id") or None
     item.category_id = cat_id
     db.commit()
@@ -853,12 +845,7 @@ def _page_list(
 ) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.shopping import ShoppingItem
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
-        form_end,
-        form_start,
-        input_hidden,
-        input_submit,
         page,
         table_end,
         table_row,
@@ -866,16 +853,13 @@ def _page_list(
     )
 
     label = _LIST_TYPE_LABELS.get(list_type, list_type)
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     stmt = select(ShoppingItem).where(
@@ -894,7 +878,10 @@ def _page_list(
 
     toggle_url = f"/lists/{list_type}?done={'0' if show_done else '1'}"
     toggle_label = "Show Active" if show_done else "Show Purchased"
-    body = f'<P><A HREF="/lists/{list_type}/new">[ + Add Item ]</A> &nbsp; <A HREF="{toggle_url}">[{toggle_label}]</A></P>\n'
+    body = (
+        f'<P>{link_to(f"/lists/{list_type}/new", "[ + Add Item ]")} &nbsp; '
+        f"{link_to(toggle_url, f'[{toggle_label}]')}</P>\n"
+    )
 
     if items:
         if list_type == "wish_list":
@@ -904,26 +891,18 @@ def _page_list(
         for it in items:
             if list_type == "wish_list":
                 pri = {1: "Low", 2: "Medium", 3: "High"}.get(it.wish_priority or 0, "")
-                url_cell = f'<A HREF="{_e(it.wish_url)}">[link]</A>' if it.wish_url else ""
+                url = it.wish_url or ""
+                is_web = url.lower().startswith(("http://", "https://"))
+                url_cell = link_to(url, "[link]") if is_web else url
                 action = ""
                 if not it.purchased_at:
-                    action = (
-                        form_start(f"/lists/{list_type}/{it.id}/buy", "POST")
-                        + input_hidden("list_type", list_type)
-                        + input_submit("Buy")
-                        + form_end()
-                    )
+                    action = action_button(f"/lists/{list_type}/{it.id}/buy", "Buy")
                 body += table_row([it.name, pri, url_cell, it.notes or "", action])
             else:
                 qty = f"{it.quantity} {it.unit or ''}".strip()
                 action = ""
                 if not it.purchased_at:
-                    action = (
-                        form_start(f"/lists/{list_type}/{it.id}/buy", "POST")
-                        + input_hidden("list_type", list_type)
-                        + input_submit("&#10003; Got It")
-                        + form_end()
-                    )
+                    action = action_button(f"/lists/{list_type}/{it.id}/buy", "Got It")
                 body += table_row([it.name, qty, it.brand or "", it.notes or "", action])
         body += table_end()
     else:
@@ -936,7 +915,6 @@ def _page_new_shopping_item(
     db: DBSession, username: str, list_type: str, coll_id: str
 ) -> bytes:
     from tangible.models.collection import Collection
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
         form_end,
         form_start,
@@ -949,16 +927,13 @@ def _page_new_shopping_item(
     )
 
     label = _LIST_TYPE_LABELS.get(list_type, list_type)
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        ).order_by(Collection.name)
+        select(Collection).where(in_users_collections(user)).order_by(Collection.name)
     ).all()
     coll_options = [("", "-- Select --")] + [(c.id, c.name) for c in colls]
 
@@ -976,7 +951,7 @@ def _page_new_shopping_item(
     body += select_field("collection_id", "Collection", coll_options, selected=coll_id)
     body += input_submit(f"Add to {label}")
     body += form_end()
-    body += f'<P><A HREF="/lists/{list_type}">[Back to {label}]</A></P>\n'
+    body += f'<P>{link_to(f"/lists/{list_type}", f"[Back to {label}]")}</P>\n'
 
     return page(f"Add to {label}", body, nav_user=username)
 
@@ -992,6 +967,10 @@ def _action_create_shopping_item(db: DBSession, username: str, p) -> bytes | str
 
     list_type = p("list_type") or "groceries"
     coll_id = p("collection_id") or None
+    user = get_user(db, username)
+    if not can_edit(db, user, coll_id):
+        from tangible.retro.html_gen import error_page
+        return error_page("Validation Error", "Choose a collection you can edit.")
     try:
         qty = int(p("quantity") or "1")
     except ValueError:
@@ -1012,6 +991,7 @@ def _action_create_shopping_item(db: DBSession, username: str, p) -> bytes | str
         collection_id=coll_id,
         wish_url=p("wish_url").strip() or None,
         wish_priority=priority,
+        created_by_user_id=user.id,
     )
     db.add(item)
     db.commit()
@@ -1020,16 +1000,14 @@ def _action_create_shopping_item(db: DBSession, username: str, p) -> bytes | str
 
 def _action_buy_shopping_item(db: DBSession, username: str, item_id: str, list_type: str) -> bytes | str:
     from tangible.models.shopping import ShoppingItem
-    from tangible.models.user import User
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     item = db.get(ShoppingItem, item_id)
-    if item is None:
+    if item is None or not can_edit(db, user, item.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Item not found")
-    item.purchased_at = datetime.utcnow()
-    if user:
-        item.purchased_by_user_id = user.id
+    item.purchased_at = datetime.now(UTC)
+    item.purchased_by_user_id = user.id
     db.commit()
     lt = item.list_type or list_type
     return f"REDIRECT:/lists/{lt}"
@@ -1042,7 +1020,6 @@ def _action_buy_shopping_item(db: DBSession, username: str, item_id: str, list_t
 def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.maintenance import StandaloneTask
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
         form_end,
         form_start,
@@ -1056,16 +1033,13 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
         table_start,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     stmt = select(StandaloneTask).where(StandaloneTask.collection_id.in_(coll_ids))
@@ -1089,11 +1063,7 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
             coll_name = t.collection.name if t.collection else ""
             action = ""
             if not t.completed_at:
-                action = (
-                    form_start(f"/tasks/{t.id}/complete", "POST")
-                    + input_submit("&#10003; Done")
-                    + form_end()
-                )
+                action = action_button(f"/tasks/{t.id}/complete", "Done")
             else:
                 action = str(t.completed_at.date()) if t.completed_at else ""
             body += table_row([t.title, coll_name, due, action])
@@ -1103,10 +1073,7 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
 
     # Add-task form
     colls = db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        ).order_by(Collection.name)
+        select(Collection).where(in_users_collections(user)).order_by(Collection.name)
     ).all()
     coll_options = [("", "-- Select --")] + [(c.id, c.name) for c in colls]
 
@@ -1125,13 +1092,17 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
 def _action_create_task(db: DBSession, username: str, p) -> bytes | str:
     from tangible.models.base import ulid_str
     from tangible.models.maintenance import StandaloneTask
-    from tangible.models.user import User
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     title = p("title").strip()
     if not title:
         from tangible.retro.html_gen import error_page
         return error_page("Validation Error", "Title is required.")
+
+    coll_id = p("collection_id") or None
+    if not can_edit(db, user, coll_id):
+        from tangible.retro.html_gen import error_page
+        return error_page("Validation Error", "Choose a collection you can edit.")
 
     due_at = None
     raw_due = p("due_at").strip()
@@ -1147,8 +1118,8 @@ def _action_create_task(db: DBSession, username: str, p) -> bytes | str:
         title=title,
         notes=p("notes").strip() or None,
         due_at=due_at,
-        collection_id=p("collection_id") or None,
-        created_by_user_id=user.id if user else None,
+        collection_id=coll_id,
+        created_by_user_id=user.id,
     )
     db.add(task)
     db.commit()
@@ -1157,16 +1128,14 @@ def _action_create_task(db: DBSession, username: str, p) -> bytes | str:
 
 def _action_complete_task(db: DBSession, username: str, task_id: str) -> bytes | str:
     from tangible.models.maintenance import StandaloneTask
-    from tangible.models.user import User
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     task = db.get(StandaloneTask, task_id)
-    if task is None:
+    if task is None or not can_edit(db, user, task.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Task not found")
-    task.completed_at = datetime.utcnow()
-    if user:
-        task.completed_by_user_id = user.id
+    task.completed_at = datetime.now(UTC)
+    task.completed_by_user_id = user.id
     db.commit()
     return "REDIRECT:/tasks"
 
@@ -1178,27 +1147,20 @@ def _action_complete_task(db: DBSession, username: str, task_id: str) -> bytes |
 def _page_chores(db: DBSession, username: str) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.maintenance import Chore
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
-        form_end,
-        form_start,
-        input_submit,
         page,
         table_end,
         table_row,
         table_start,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     chores = db.scalars(
@@ -1213,11 +1175,7 @@ def _page_chores(db: DBSession, username: str) -> bytes:
         for c in chores:
             last = str(c.last_completed_at.date()) if c.last_completed_at else "Never"
             due = str(c.next_due_at.date()) if c.next_due_at else ""
-            action = (
-                form_start(f"/chores/{c.id}/complete", "POST")
-                + input_submit("&#10003; Done")
-                + form_end()
-            )
+            action = action_button(f"/chores/{c.id}/complete", "Done")
             body += table_row([c.name, str(c.interval_days or ""), last, due, action])
         body += table_end()
     else:
@@ -1230,17 +1188,17 @@ def _action_complete_chore(db: DBSession, username: str, chore_id: str) -> bytes
     from tangible.models.base import ulid_str
     from tangible.models.maintenance import Chore, ChoreCompletion
 
+    user = get_user(db, username)
     chore = db.get(Chore, chore_id)
-    if chore is None:
+    if chore is None or not can_edit_chore(db, user, chore):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Chore not found")
 
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     completion = ChoreCompletion(id=ulid_str(), chore_id=chore_id, completed_at=now)
     db.add(completion)
     chore.last_completed_at = now
     if chore.interval_days:
-        from datetime import timedelta
         chore.next_due_at = now + timedelta(days=chore.interval_days)
     db.commit()
     return "REDIRECT:/chores"
@@ -1254,27 +1212,20 @@ def _page_maintenance(db: DBSession, username: str) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.item import Item
     from tangible.models.maintenance import MaintenanceTask
-    from tangible.models.user import User
     from tangible.retro.html_gen import (
-        form_end,
-        form_start,
-        input_submit,
         page,
         table_end,
         table_row,
         table_start,
     )
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     tasks = db.scalars(
@@ -1288,14 +1239,10 @@ def _page_maintenance(db: DBSession, username: str) -> bytes:
     if tasks:
         body += table_start(["Task", "Item", "Interval (days)", "Last Done", "Next Due", "Action"])
         for t in tasks:
-            item_link = f'<A HREF="/items/{t.item_id}">{t.item.title if t.item else t.item_id}</A>'
+            item_link = link_to(f"/items/{t.item_id}", t.item.title if t.item else t.item_id)
             last = str(t.last_completed_at.date()) if t.last_completed_at else "Never"
             due = str(t.next_due_at.date()) if t.next_due_at else ""
-            action = (
-                form_start(f"/maintenance/{t.id}/complete", "POST")
-                + input_submit("&#10003; Done")
-                + form_end()
-            )
+            action = action_button(f"/maintenance/{t.id}/complete", "Done")
             body += table_row([t.name, item_link, str(t.interval_days or ""), last, due, action])
         body += table_end()
     else:
@@ -1308,17 +1255,17 @@ def _action_complete_maintenance(db: DBSession, username: str, task_id: str) -> 
     from tangible.models.base import ulid_str
     from tangible.models.maintenance import MaintenanceCompletion, MaintenanceTask
 
+    user = get_user(db, username)
     task = db.get(MaintenanceTask, task_id)
-    if task is None:
+    if task is None or not can_edit(db, user, task.item.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Maintenance task not found")
 
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     completion = MaintenanceCompletion(id=ulid_str(), task_id=task_id, completed_at=now)
     db.add(completion)
     task.last_completed_at = now
     if task.interval_days:
-        from datetime import timedelta
         task.next_due_at = now + timedelta(days=task.interval_days)
     db.commit()
     return "REDIRECT:/maintenance"
@@ -1331,19 +1278,15 @@ def _action_complete_maintenance(db: DBSession, username: str, task_id: str) -> 
 def _page_locations(db: DBSession, username: str) -> bytes:
     from tangible.models.collection import Collection
     from tangible.models.location import Location
-    from tangible.models.user import User
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     locations = db.scalars(
@@ -1357,7 +1300,7 @@ def _page_locations(db: DBSession, username: str) -> bytes:
         body += table_start(["Location", "Kind", "Collection"])
         for loc in locations:
             coll_name = loc.collection.name if loc.collection else ""
-            link = f'<A HREF="/locations/{loc.id}">{loc.name}</A>'
+            link = link_to(f"/locations/{loc.id}", loc.name)
             body += table_row([link, loc.kind or "", coll_name])
         body += table_end()
     else:
@@ -1372,7 +1315,7 @@ def _page_location(db: DBSession, username: str, location_id: str) -> bytes:
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     loc = db.get(Location, location_id)
-    if loc is None:
+    if loc is None or not can_view(db, get_user(db, username), loc.collection_id):
         from tangible.retro.html_gen import error_page
         return error_page("Not Found", "Location not found")
 
@@ -1381,11 +1324,11 @@ def _page_location(db: DBSession, username: str, location_id: str) -> bytes:
         .order_by(Item.title)
     ).all()
 
-    body = f"<P>Kind: <B>{loc.kind or 'unspecified'}</B></P>\n"
+    body = f"<P>Kind: <B>{_e(loc.kind or 'unspecified')}</B></P>\n"
     if items:
         body += table_start(["Title", "Condition", "Qty"])
         for it in items:
-            link = f'<A HREF="/items/{it.id}">{it.title}</A>'
+            link = link_to(f"/items/{it.id}", it.title)
             body += table_row([link, it.condition or "", str(it.quantity or 1)])
         body += table_end()
     else:
@@ -1404,19 +1347,15 @@ def _page_loans(db: DBSession, username: str) -> bytes:
     from tangible.models.contact import Contact
     from tangible.models.item import Item
     from tangible.models.loan import Loan
-    from tangible.models.user import User
     from tangible.retro.html_gen import page, table_end, table_row, table_start
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
 
     coll_ids = [c.id for c in db.scalars(
-        select(Collection).where(
-            (Collection.owner_id == user.id) |
-            Collection.memberships.any(user_id=user.id)
-        )
+        select(Collection).where(in_users_collections(user))
     ).all()]
 
     loans = db.scalars(
@@ -1434,7 +1373,7 @@ def _page_loans(db: DBSession, username: str) -> bytes:
         body += table_start(["Item", "Loaned To", "Loaned", "Due", "Notes"])
         for ln in loans:
             item = db.get(Item, ln.item_id)
-            item_link = f'<A HREF="/items/{ln.item_id}">{item.title if item else ln.item_id}</A>'
+            item_link = link_to(f"/items/{ln.item_id}", item.title if item else ln.item_id)
             contact_name = ""
             contact = db.get(Contact, ln.contact_id) if ln.contact_id else None
             if contact:
@@ -1455,10 +1394,9 @@ def _page_loans(db: DBSession, username: str) -> bytes:
 
 def _page_stores(db: DBSession, username: str) -> bytes:
     from tangible.models.shopping import ShoppingStore, ShoppingStoreAisle
-    from tangible.models.user import User
     from tangible.retro.html_gen import _e, page, table_end, table_row, table_start
 
-    user = db.scalar(select(User).where(User.username == username))
+    user = get_user(db, username)
     if user is None:
         from tangible.retro.html_gen import error_page
         return error_page("Error", "User not found")
@@ -1489,11 +1427,18 @@ def _page_stores(db: DBSession, username: str) -> bytes:
     return page("Stores", body, nav_user=username)
 
 
-def _serve_photo(db: DBSession, item_id: str, fmt: str, settings: Settings) -> bytes | None:
+def _serve_photo(
+    db: DBSession, username: str, item_id: str, fmt: str, settings: Settings
+) -> bytes | None:
     import os
 
+    from tangible.models.item import Item
     from tangible.models.photo import Photo
     from tangible.retro.html_gen import photo_to_gif, photo_to_jpeg
+
+    item = db.get(Item, item_id)
+    if item is None or not can_view(db, get_user(db, username), item.collection_id):
+        return None
 
     photo = db.scalar(
         select(Photo).where(Photo.item_id == item_id, Photo.is_primary == True)  # noqa: E712
@@ -1539,8 +1484,9 @@ def _send_html(writer: asyncio.StreamWriter, body: bytes, status: int = 200) -> 
 
 def _send_redirect(writer: asyncio.StreamWriter, location: str) -> None:
     from tangible.retro.html_gen import redirect_response
+    location = urllib.parse.quote(location, safe="/?=&")  # no line breaks in the header
     header = (
-        f"HTTP/1.0 302 Found\r\n"
+        "HTTP/1.0 302 Found\r\n"
         f"Location: {location}\r\n"
         "Connection: close\r\n"
     )

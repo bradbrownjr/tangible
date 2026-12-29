@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from tangible.models.base import ulid_str
+from tangible.retro.access import can_edit
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
 
@@ -121,9 +122,10 @@ async def _add_item(session: TelnetSession) -> None:
             .where(_auth_filter(u, Collection))
             .order_by(Collection.name)
         ).all()
+        colls = [c for c in colls if can_edit(db, u, c.id)]
 
     if not colls:
-        await _error_screen(session, "No collections accessible.")
+        await _error_screen(session, "No collections you can add to.")
         return
 
     # Main add loop — keeps running until the operator exits.
@@ -239,7 +241,7 @@ async def _add_item(session: TelnetSession) -> None:
             tmpl_name=tmpl_name,
             title=title,
             qty=qty,
-            location=next((l.name for l in locations if l.id == location_id), None) if location_id else None,
+            location=next((loc.name for loc in locations if loc.id == location_id), None) if location_id else None,
             condition=condition,
             barcode=barcode,
             notes=notes,

@@ -128,11 +128,11 @@ def hr(char: str = "-", width: int = WIDTH) -> str:
 
 def key_value_pane(items: list[tuple[str, str]], label_width: int = 20, value_width: int = 58) -> list[str]:
     """Generate key-value display lines (e.g., for item detail screen).
-    
+
     items: list of (label, value) tuples
     label_width: width for label column (right-aligned label)
     value_width: width for value column (left-aligned value)
-    
+
     Returns list of display lines, each exactly WIDTH chars.
     """
     lines = []
@@ -146,11 +146,11 @@ def key_value_pane(items: list[tuple[str, str]], label_width: int = 20, value_wi
 
 def dense_table(headers: list[tuple[str, int]], rows: list[tuple[str, ...]], max_rows: int = 12) -> list[str]:
     """Generate dense table output (optimized for narrow terminals).
-    
+
     headers: list of (header_label, column_width) tuples
     rows: list of row data tuples (must match header count)
     max_rows: max rows to display (recommended 12 for 24-row screen)
-    
+
     Returns list of display lines (header + divider + data rows).
     """
     lines = []
@@ -172,7 +172,7 @@ def dense_table(headers: list[tuple[str, int]], rows: list[tuple[str, ...]], max
     lines.append(divider[:WIDTH])
 
     # Data rows (capped at max_rows)
-    for i, row in enumerate(rows[:max_rows]):
+    for row in rows[:max_rows]:
         data_row = "|"
         for j, (_, width) in enumerate(headers):
             cell = str(row[j] if j < len(row) else "")

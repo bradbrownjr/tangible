@@ -31,7 +31,7 @@ class CommandRouter:
 
     def register(self, command: str, handler: Callable) -> None:
         """Register a command handler.
-        
+
         command: numeric string (e.g., "1", "7") or mnemonic (e.g., "ITEM", "ADJ", "LOAN")
         handler: async function(session: TelnetSession, *args: str) -> None
         """
@@ -43,7 +43,7 @@ class CommandRouter:
 
     async def route(self, session: TelnetSession, command: str) -> bool:
         """Route a command to its handler.
-        
+
         Returns: True if command was handled, False if unrecognized.
         Raises: CommandExit for menu/back/quit operations.
         """

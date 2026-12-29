@@ -8,6 +8,7 @@ Commands (available from the service desk menu):
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 from sqlalchemy.orm import sessionmaker
 
+from tangible.models.base import as_utc
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
 
@@ -48,7 +50,7 @@ def _due_label(due_at: datetime | None, now: datetime) -> str:
     """Return a terse status string for a due date."""
     if due_at is None:
         return "NO DUE DATE"
-    delta = (due_at - now).days
+    delta = (as_utc(due_at) - now).days
     if delta < 0:
         return f"OVERDUE {abs(delta)}D"
     if delta == 0:
@@ -234,6 +236,7 @@ async def _chore_detail(session: TelnetSession, chore_id: str) -> bool:
         status_str = _due_label(chore.next_due_at, now)
         name = chore.name
         notes = chore.notes or "(none)"
+        collection_id = chore.collection_id
 
     screen = Screen(operator=session.username or "")
     screen.title = "CHORE DETAIL"
@@ -256,6 +259,11 @@ async def _chore_detail(session: TelnetSession, chore_id: str) -> bool:
     cmd = (await _readline(session)).strip().upper()
 
     if cmd != "COMPLETE":
+        return False
+
+    # The list only shows chores without a collection to their owner.
+    if collection_id is not None and not session.can_edit(collection_id):
+        await session.show_read_only()
         return False
 
     # Gather completion details
@@ -454,6 +462,7 @@ async def _maint_detail(session: TelnetSession, task_id: str) -> bool:
         task_name = task.name
         item_title = item.title if item else task.item_id
         notes = task.notes or "(none)"
+        collection_id = item.collection_id if item else None
 
     screen = Screen(operator=session.username or "")
     screen.title = "MAINTENANCE DETAIL"
@@ -477,6 +486,10 @@ async def _maint_detail(session: TelnetSession, task_id: str) -> bool:
     cmd = (await _readline(session)).strip().upper()
 
     if cmd != "COMPLETE":
+        return False
+
+    if not session.can_edit(collection_id):
+        await session.show_read_only()
         return False
 
     # Gather completion details
@@ -503,19 +516,15 @@ async def _maint_detail(session: TelnetSession, task_id: str) -> bool:
     odo_str = (await _readline(session)).strip()
     odometer: Decimal | None = None
     if odo_str:
-        try:
+        with contextlib.suppress(InvalidOperation):
             odometer = Decimal(odo_str)
-        except InvalidOperation:
-            pass
 
     await session.transport.write("   HOURS READING (skip)        ===> ")
     hrs_str = (await _readline(session)).strip()
     hours: Decimal | None = None
     if hrs_str:
-        try:
+        with contextlib.suppress(InvalidOperation):
             hours = Decimal(hrs_str)
-        except InvalidOperation:
-            pass
 
     with Session() as db:
         from tangible.models.user import User

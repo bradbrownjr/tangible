@@ -226,7 +226,7 @@ def list_due(
 ) -> list[MaintenanceTaskRead]:
     """Tasks whose ``next_due_at`` is within the window, scoped to readable collections."""
     horizon = datetime.now(UTC) + timedelta(days=within_days)
-    stmt = select(MaintenanceTask, Item).join(Item, Item.id == MaintenanceTask.item_id).where(
+    stmt = select(MaintenanceTask).join(Item, Item.id == MaintenanceTask.item_id).where(
         MaintenanceTask.next_due_at.isnot(None),
         MaintenanceTask.next_due_at <= horizon,
     )
@@ -244,7 +244,7 @@ def list_due(
             ).all())
             stmt = stmt.where(Item.collection_id.in_(owned_ids | membered_ids))
     out: list[MaintenanceTaskRead] = []
-    for task, item in db.execute(stmt).all():
+    for task in db.scalars(stmt).all():
         out.append(MaintenanceTaskRead.model_validate(task))
     out.sort(key=lambda t: t.next_due_at or horizon)
     return out

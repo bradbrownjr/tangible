@@ -6,11 +6,8 @@ Low-level telnet I/O: IAC handling, echo control, line editing, timeouts.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    pass
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +68,7 @@ class TelnetTransport:
 
     async def readline(self) -> str:
         """Read one line, handling telnet IAC, CR+LF/CR+NUL, backspace, timeout.
-        
+
         Returns: stripped UTF-8 line.
         Raises: asyncio.TimeoutError if idle timeout exceeded.
                 ConnectionResetError if client disconnects or sends Ctrl+C/Ctrl+D.
@@ -84,7 +81,7 @@ class TelnetTransport:
                     self.reader.read(1), timeout=self.idle_timeout
                 )
             except TimeoutError:
-                raise TimeoutError("Session idle timeout")
+                raise TimeoutError("Session idle timeout") from None
 
             if not byte:
                 raise ConnectionResetError("Client disconnected")
@@ -112,8 +109,7 @@ class TelnetTransport:
 
             # CR (telnet sends CR+LF or CR+NUL) — end of line
             if b == 13:
-                next_byte = await self.reader.read(1)
-                # Swallow LF or NUL
+                await self.reader.read(1)  # swallow LF or NUL
                 break
 
             # LF alone (some clients)
@@ -131,7 +127,5 @@ class TelnetTransport:
 
     def close(self) -> None:
         """Close the connection."""
-        try:
+        with contextlib.suppress(Exception):
             self.writer.close()
-        except Exception:
-            pass

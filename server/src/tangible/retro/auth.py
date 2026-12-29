@@ -18,7 +18,7 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
     user = db.scalar(
         select(User).where(User.username == username)
     )
-    if user is None:
+    if user is None or not user.is_active or not user.password_hash:
         return None
     if not verify_password(password, user.password_hash):
         return None

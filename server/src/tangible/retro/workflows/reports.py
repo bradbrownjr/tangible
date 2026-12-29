@@ -15,7 +15,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import selectinload, sessionmaker
 
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
@@ -105,12 +105,13 @@ async def _chore_history(session: TelnetSession) -> None:
             u = db.get(User, user_id)
             rows = db.scalars(
                 select(ChoreCompletion)
+                .options(selectinload(ChoreCompletion.chore))
                 .join(Chore, ChoreCompletion.chore_id == Chore.id)
                 .outerjoin(Collection, Chore.collection_id == Collection.id)
                 .where(
                     or_(
-                        Collection.id.is_(None) | _auth_filter(u, Collection),
                         Chore.owner_user_id == user_id,
+                        Chore.collection_id.isnot(None) & _auth_filter(u, Collection),
                     )
                 )
                 .order_by(ChoreCompletion.completed_at.desc())
@@ -185,6 +186,9 @@ async def _maint_history(session: TelnetSession) -> None:
             u = db.get(User, user_id)
             rows = db.scalars(
                 select(MaintenanceCompletion)
+                .options(
+                    selectinload(MaintenanceCompletion.task).selectinload(MaintenanceTask.item)
+                )
                 .join(MaintenanceTask, MaintenanceCompletion.task_id == MaintenanceTask.id)
                 .join(Item, MaintenanceTask.item_id == Item.id)
                 .join(Collection, Item.collection_id == Collection.id)

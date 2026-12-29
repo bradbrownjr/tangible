@@ -232,6 +232,9 @@ async def _shopping_detail(
             return
 
         if raw == "BUY" and not item.purchased_at:
+            if not session.can_edit(item.collection_id):
+                await session.show_read_only()
+                return
             with Session() as db:
                 it = db.get(ShoppingItem, item_id)
                 if it and not it.purchased_at:

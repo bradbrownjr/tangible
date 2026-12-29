@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import sessionmaker
@@ -54,14 +55,11 @@ class TelnetSession:
 
         self.username: str | None = None
         self.user_id: str | None = None
-        self.default_collection_id: str | None = None
 
     async def run(self) -> None:
         """Main session entry point."""
-        try:
+        with contextlib.suppress(Exception):
             await self.transport.negotiate_echo()
-        except Exception:
-            pass
 
         # Check IP ban status
         Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
@@ -73,7 +71,7 @@ class TelnetSession:
             await self.transport.writeln("*** ACCESS DENIED — CONTACT ADMINISTRATOR ***")
             return
         if ban is not False:
-            wait = max(0, int((ban - datetime.utcnow()).total_seconds()))
+            wait = max(0, int((ban - datetime.now(UTC)).total_seconds()))
             await self.transport.writeln(f"*** ACCESS TEMPORARILY BLOCKED — TRY AGAIN IN {wait} SECONDS ***")
             return
 
@@ -111,7 +109,7 @@ class TelnetSession:
                 await self.transport.write("\r\n   USER ID  ===> ")
                 username = await self.transport.readline()
             except (TimeoutError, ConnectionResetError):
-                raise _IdleTimeout()
+                raise _IdleTimeout() from None
 
             if not username:
                 continue
@@ -123,7 +121,7 @@ class TelnetSession:
                 self.transport.echo_on_again()
                 await self.transport.write("\r\n")
             except (TimeoutError, ConnectionResetError):
-                raise _IdleTimeout()
+                raise _IdleTimeout() from None
 
             with Session() as db:
                 from tangible.retro.ban_service import is_banned
@@ -146,7 +144,7 @@ class TelnetSession:
                         if ban_result is True:
                             await self.transport.writeln("\r\n   *** TOO MANY FAILURES — ACCESS PERMANENTLY BLOCKED ***")
                         else:
-                            wait = max(0, int((ban_result - datetime.utcnow()).total_seconds()))
+                            wait = max(0, int((ban_result - datetime.now(UTC)).total_seconds()))
                             await self.transport.writeln(f"\r\n   *** TOO MANY FAILURES — BLOCKED FOR {wait} SECONDS ***")
                         return False
 
@@ -163,16 +161,6 @@ class TelnetSession:
 
     async def _main_loop(self) -> None:
         """Main menu dispatcher — task-area routing."""
-        from sqlalchemy import select
-
-        from tangible.models.user import User
-
-        Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
-        with Session() as db:
-            user = db.scalar(select(User).where(User.username == self.username))
-            if user and user.default_collection_id:
-                self.default_collection_id = user.default_collection_id
-
         while True:
             try:
                 screen = Screen(operator=self.username or "")
@@ -218,7 +206,7 @@ class TelnetSession:
                     pass
 
             except (TimeoutError, ConnectionResetError):
-                raise _IdleTimeout()
+                raise _IdleTimeout() from None
             except _BackToMain:
                 pass  # Redraw main menu
             except CommandExit as e:
@@ -270,13 +258,27 @@ class TelnetSession:
     # Utilities
     # =========================================================================
 
+    def can_edit(self, collection_id: str | None) -> bool:
+        """Whether the signed-in user may change things in this collection."""
+        from tangible.retro.access import can_edit, get_user
+
+        with sessionmaker(bind=self.engine)() as db:
+            return can_edit(db, get_user(db, self.username), collection_id)
+
+    async def show_read_only(self) -> None:
+        """Tell a viewer that they cannot change this collection."""
+        screen = Screen(operator=self.username or "")
+        screen.set_message("READ-ONLY ACCESS - NOTHING WAS CHANGED.")
+        await self.transport.write(clear_screen() + screen.render())
+        await self._pause()
+
     async def _pause(self) -> None:
         """Wait for any key before continuing."""
         try:
             await self.transport.write("\r\n   PRESS ANY KEY TO CONTINUE...")
             await self.transport.readline()
         except (TimeoutError, ConnectionResetError):
-            raise _IdleTimeout()
+            raise _IdleTimeout() from None
 
     def _login_screen(self) -> str:
         """Render login screen."""

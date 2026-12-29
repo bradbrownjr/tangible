@@ -321,6 +321,13 @@ back, and show an error page. Use `+page.ts`.
 Wrap stored dates in `as_utc()` (`models/base.py`) before comparing them with
 `datetime.now(UTC)`, or the request fails with a `TypeError`.
 
+### Retro pages need their own access check
+
+The retro HTTP and telnet servers read the database directly, so nothing in
+`auth/deps.py` protects them. Any handler that takes an ID from the client must
+call `can_view` or `can_edit` from `retro/access.py`. `table_row()` escapes
+every cell unless it is `Markup`; build links with `link()`.
+
 ### Loopback hosts must always be in `allowed_hosts`
 
 The container `HEALTHCHECK` curls `http://127.0.0.1:8000/healthz`. If
@@ -586,6 +593,7 @@ the affected file column is preserved.**
 | Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v9), `Idempotency-Key` header, `MutationDrainerWorker` (OneTimeWork KEEP CONNECTED), offline banner in `ShoppingListUi.isOnline`; server: `item_lots.idempotency_key` (migration 0008) |
 | Android sync worker (15-min refresh) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `UNIQUE_NAME`, `KEEP` policy |
 | Docker image (multi-arch, non-root) | `Dockerfile`, `docker/entrypoint.sh` | `PUID/PGID/UMASK`, `tini`, `gosu`, `TANGIBLE_ALEMBIC_DIR` |
+| Retro interfaces (HTTP, telnet, gopher; off by default) | `server/src/tangible/retro/`, `server/tests/test_retro.py` | `can_view`, `can_edit`, `is_banned`, `record_attempt`, `TelnetSession`, `workflows/` |
 | Compose examples | `docker/docker-compose.{standard,postgres,unraid}.yml` | — |
 | CI: server lint+tests, web check, audit, docker smoke | `.github/workflows/ci.yml` | jobs `server`, `web`, `audit`, `docker` |
 | CI: multi-arch GHCR image | `.github/workflows/release-image.yml` | tag patterns `:X.Y.Z`, `:X.Y`, `:X`, `:edge` |

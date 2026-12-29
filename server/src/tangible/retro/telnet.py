@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from typing import TYPE_CHECKING
 
@@ -40,9 +41,7 @@ def _make_handler(settings: Settings):
         except Exception:
             log.exception("Telnet session error from %s", ip)
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 writer.close()
-            except Exception:
-                pass
 
     return handle

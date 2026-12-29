@@ -18,9 +18,22 @@ import html
 from io import BytesIO
 
 
+class Markup(str):
+    """HTML built by this module. ``table_row`` escapes anything else."""
+
+
 def _e(text: str) -> str:
     """HTML-escape a string."""
     return html.escape(str(text), quote=True)
+
+
+def link(href: str, text: str) -> Markup:
+    return Markup(f'<A HREF="{_e(href)}">{_e(text)}</A>')
+
+
+def action_button(action: str, label: str) -> Markup:
+    """A one-button form that posts to ``action``."""
+    return Markup(form_start(action, "POST") + input_submit(label) + form_end())
 
 
 def page(title: str, body: str, nav_user: str | None = None) -> bytes:
@@ -83,7 +96,8 @@ def table_start(headers: list[str]) -> str:
 
 
 def table_row(cells: list[str]) -> str:
-    tds = "".join(f"<TD>{c}</TD>" for c in cells)
+    """Build a table row. Cells are escaped unless they are ``Markup``."""
+    tds = "".join(f"<TD>{c if isinstance(c, Markup) else _e(c)}</TD>" for c in cells)
     return "<TR>" + tds + "</TR>\n"
 
 
@@ -141,10 +155,11 @@ def select_field(name: str, label: str, options: list[tuple[str, str]], selected
 def pagination_links(base_url: str, page: int, total: int, per_page: int) -> str:
     """Return prev/next links for paginated lists."""
     parts: list[str] = []
+    page_url = base_url + ("&" if "?" in base_url else "?") + "page="
     if page > 0:
-        parts.append(f'<A HREF="{_e(base_url)}?page={page - 1}">[Prev]</A>')
+        parts.append(link(f"{page_url}{page - 1}", "[Prev]"))
     if (page + 1) * per_page < total:
-        parts.append(f'<A HREF="{_e(base_url)}?page={page + 1}">[Next]</A>')
+        parts.append(link(f"{page_url}{page + 1}", "[Next]"))
     if not parts:
         return ""
     return "<P>" + " ".join(parts) + f" (showing {page * per_page + 1}-{min((page + 1) * per_page, total)} of {total})</P>\n"

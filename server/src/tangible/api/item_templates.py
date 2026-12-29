@@ -163,7 +163,7 @@ _SCAFFOLD: dict[str, list[dict]] = {
             {"key": "components_included", "label": "Included components", "type": "text"},
             {"key": "collection_status", "label": "Collection status", "type": "select",
              "options": ["In Collection", "Want List", "For Trade", "For Sale", "Sold"]},
-            {"key": "my_rating", "label": "My rating (0–10)", "type": "number"},
+            {"key": "my_rating", "label": "My rating (0-10)", "type": "number"},
             {"key": "purchase_date", "label": "Purchase date", "type": "date"},
             {"key": "purchase_store", "label": "Purchase store", "type": "text"},
             {"key": "disc_serial", "label": "Disc / cart serial #", "type": "text"},

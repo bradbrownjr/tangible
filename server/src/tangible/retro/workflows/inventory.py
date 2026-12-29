@@ -121,7 +121,7 @@ async def _inventory_item(session: TelnetSession, lookup: str) -> None:
         if not item:
             item = db.scalar(
                 select(Item).join(Item.collection).where(
-                    Item.identifiers["barcode"].astext == lookup,
+                    Item.identifiers["barcode"].as_string() == lookup,
                     _auth_filter(user, Collection),
                 )
             )
@@ -252,6 +252,7 @@ async def _show_item_detail(session: TelnetSession, item_id: str) -> None:
             # Snapshot values while session open
             title = item.title or ""
             item_id_str = item.id
+            coll_id = item.collection_id
             coll_name = coll.name if coll else "unknown"
             quantity = item.quantity
             location = item.location_id or "(not set)"
@@ -289,7 +290,10 @@ async def _show_item_detail(session: TelnetSession, item_id: str) -> None:
         if cmd == "0" or cmd in ("BACK", "MENU"):
             return
         elif cmd == "ADJ":
-            await _adjust_item(session, item_id)
+            if session.can_edit(coll_id):
+                await _adjust_item(session, item_id)
+            else:
+                await session.show_read_only()
             # Loop back — next iteration reloads fresh item data
         # Else: unrecognized, redraw
 

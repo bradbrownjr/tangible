@@ -86,6 +86,7 @@ def record_attempt(
         success=success,
     )
     db.add(attempt)
+    db.flush()  # sessions here do not autoflush, and this attempt must be counted
 
     if success:
         # Clear all prior failed attempts for this IP+interface

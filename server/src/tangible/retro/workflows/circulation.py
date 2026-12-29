@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select, update
 from sqlalchemy.orm import sessionmaker
 
+from tangible.models.base import as_utc
+from tangible.retro.access import can_edit
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
 
@@ -115,6 +117,9 @@ async def _loan_checkout(session: TelnetSession, item_lookup: str) -> None:
         item = _resolve_item(db, item_lookup, user)
         if not item:
             await _error_screen(session, f"ITEM NOT FOUND: {item_lookup[:40]}")
+            return
+        if not can_edit(db, user, item.collection_id):
+            await session.show_read_only()
             return
 
         # Check for existing active loan
@@ -227,6 +232,9 @@ async def _loan_return(session: TelnetSession, item_lookup: str) -> None:
         if not item:
             await _error_screen(session, f"ITEM NOT FOUND: {item_lookup[:40]}")
             return
+        if not can_edit(db, user, item.collection_id):
+            await session.show_read_only()
+            return
 
         loan = db.scalar(
             select(Loan).where(Loan.item_id == item.id, Loan.returned_at.is_(None))
@@ -240,7 +248,7 @@ async def _loan_return(session: TelnetSession, item_lookup: str) -> None:
         loan_id = loan.id
         contact = db.scalar(select(Contact).where(Contact.id == loan.contact_id))
         contact_name = contact.name if contact else loan.contact_id
-        due_at = loan.due_at
+        due_at = as_utc(loan.due_at)
 
     # Confirm before committing
     now = datetime.now(UTC)
@@ -362,7 +370,7 @@ async def _active_loans(session: TelnetSession) -> None:
             title = (row.item_title or "")[:29].ljust(29)
             borrower = (row.contact_name or "")[:17].ljust(17)
             due_str = row.due_at.strftime("%m/%d/%Y") if row.due_at else "  N/A    "
-            flag = " OVR" if row.due_at and now > row.due_at else "    "
+            flag = " OVR" if row.due_at and now > as_utc(row.due_at) else "    "
             screen.add_row(f"   {i:<4} {title}  {borrower}  {due_str}{flag}")
 
         screen.add_row("   " + "-" * 72)
@@ -408,10 +416,10 @@ async def _loan_detail(session: TelnetSession, loan_id: str) -> None:
         contact = db.scalar(select(Contact).where(Contact.id == loan.contact_id))
 
         now = datetime.now(UTC)
-        overdue = loan.due_at and now > loan.due_at
+        due_at = as_utc(loan.due_at)
         days_msg = (
-            f"OVERDUE {(now - loan.due_at).days} DAY(S)" if overdue
-            else f"{(loan.due_at - now).days} DAY(S) REMAINING" if loan.due_at
+            f"OVERDUE {(now - due_at).days} DAY(S)" if due_at and now > due_at
+            else f"{(due_at - now).days} DAY(S) REMAINING" if due_at
             else "NO DUE DATE"
         )
 
@@ -497,7 +505,7 @@ async def _pick_contact(session: TelnetSession, user_id, engine) -> str | None:
         screen = Screen(operator=session.username or "")
         screen.title = "SELECT BORROWER"
         screen.add_rows(["", f"   {'#':<4} {'NAME':<30} {'PHONE':<16} EMAIL", "   " + "-" * 70])
-        for i, (cid, name, phone, email) in enumerate(contact_list, 1):
+        for i, (_, name, phone, email) in enumerate(contact_list, 1):
             screen.add_row(f"   {i:<4} {name[:29]:<29}  {phone[:15]:<15}  {email[:20]}")
         screen.add_row("   " + "-" * 70)
         screen.set_hints("Enter # to select  0=Cancel  S=New Search")
@@ -534,7 +542,7 @@ def _resolve_item(db, lookup: str, user):
     if not item:
         item = db.scalar(
             select(Item).join(Item.collection).where(
-                Item.identifiers["barcode"].astext == lookup,
+                Item.identifiers["barcode"].as_string() == lookup,
                 _auth_filter(user, Collection),
             )
         )
