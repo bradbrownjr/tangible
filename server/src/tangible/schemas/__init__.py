@@ -4,7 +4,6 @@ from tangible.schemas.audit import AuditLogRead
 from tangible.schemas.auth import (
     LoginRequest,
     MeUpdate,
-    OIDCProviderInfo,
     RegisterRequest,
     SessionInfo,
     TokenInfo,
@@ -16,7 +15,6 @@ from tangible.schemas.collection import (
     CollectionUpdate,
     MembershipCreate,
     MembershipDetail,
-    MembershipRead,
     MembershipUpdate,
     ShareLinkCreate,
     ShareLinkRead,
@@ -113,7 +111,7 @@ from tangible.schemas.sync import (
     SyncSnapshotUpload,
 )
 from tangible.schemas.tag import TagCreate, TagRead, TagUpdate
-from tangible.schemas.user import UserCreate, UserRead, UserUpdate
+from tangible.schemas.user import UserCreate, UserRead
 from tangible.schemas.webhook import (
     WebhookCreate,
     WebhookDeliveryRead,
@@ -181,9 +179,7 @@ __all__ = [
     "MeUpdate",
     "MembershipCreate",
     "MembershipDetail",
-    "MembershipRead",
     "MembershipUpdate",
-    "OIDCProviderInfo",
     "PairCreate",
     "PairRead",
     "PhotoFromUrl",
@@ -229,7 +225,6 @@ __all__ = [
     "UserListTypeRead",
     "UserListTypeUpdate",
     "UserRead",
-    "UserUpdate",
     "WebhookCreate",
     "WebhookDeliveryRead",
     "WebhookRead",

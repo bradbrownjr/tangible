@@ -18,14 +18,6 @@ class UserCreate(UserBase):
     is_admin: bool = False
 
 
-class UserUpdate(BaseModel):
-    email: EmailStr | None = None
-    display_name: str | None = None
-    is_active: bool | None = None
-    is_admin: bool | None = None
-    password: str | None = Field(default=None, min_length=12, max_length=255)
-
-
 class UserRead(UserBase):
     model_config = ConfigDict(from_attributes=True)
 

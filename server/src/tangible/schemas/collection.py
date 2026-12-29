@@ -44,18 +44,15 @@ class CollectionRead(CollectionBase):
     my_role: Role | None = None  # populated by get_collection for the requesting user
 
 
-class MembershipRead(BaseModel):
+class MembershipDetail(BaseModel):
+    """Membership row plus enough user info to render a member list."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     collection_id: str
     user_id: str
     role: Role
-
-
-class MembershipDetail(MembershipRead):
-    """Membership row plus enough user info to render a member list."""
-
     username: str
     email: str | None = None
     display_name: str | None = None

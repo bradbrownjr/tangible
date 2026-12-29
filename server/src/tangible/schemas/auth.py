@@ -83,9 +83,3 @@ class TokenInfo(BaseModel):
     last_used_at: datetime | None
     expires_at: datetime | None
     created_at: datetime
-
-
-class OIDCProviderInfo(BaseModel):
-    name: str
-    display_name: str
-    login_url: str
