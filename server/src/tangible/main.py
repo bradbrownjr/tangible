@@ -13,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tangible import __version__
 from tangible.api import api_router
+from tangible.api.mcp_server import mcp_routes, run_mcp
 from tangible.bootstrap import bootstrap_admin_if_needed, ensure_data_dirs, run_migrations
 from tangible.config import Settings, get_settings
 from tangible.db import init_engine
@@ -34,7 +35,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         from tangible.retro import start_retro_servers
         _retro_servers = await start_retro_servers(settings)
 
-    yield
+    async with run_mcp(app):
+        yield
 
     # Gracefully close retro servers on shutdown
     for srv in _retro_servers:
@@ -97,10 +99,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api_router, prefix="/api")
 
-    # MCP server (Model Context Protocol) — mounted at /mcp
-    from tangible.api.mcp_server import mcp_app
-
-    app.mount("/mcp", mcp_app(settings))
+    # MCP server (Model Context Protocol), served at /mcp
+    app.router.routes.extend(mcp_routes())
 
     _mount_web(app, settings)
     return app

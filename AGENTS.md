@@ -303,6 +303,24 @@ A new database already has every current column and table before later
 migrations run. Any migration that adds a column or table must first check
 whether it exists (see `0003` and `0004`), or fresh installs crash.
 
+### MCP tools take the user from the token, never as an argument
+
+Tools in `api/mcp_server.py` call `_caller_id(ctx)`. Do not add a `user_id`
+parameter: tool arguments come from the AI client, so any caller could name
+somebody else. The endpoint only works while `run_mcp()` is active in the app
+lifespan.
+
+### No `+page.server.ts` files in the web app
+
+The web app is a static build with no server behind its routes. A
+`+page.server.ts` makes the browser ask for `__data.json`, get `index.html`
+back, and show an error page. Use `+page.ts`.
+
+### SQLite returns dates without a time zone
+
+Wrap stored dates in `as_utc()` (`models/base.py`) before comparing them with
+`datetime.now(UTC)`, or the request fails with a `TypeError`.
+
 ### Loopback hosts must always be in `allowed_hosts`
 
 The container `HEALTHCHECK` curls `http://127.0.0.1:8000/healthz`. If
@@ -573,7 +591,7 @@ the affected file column is preserved.**
 | CI: multi-arch GHCR image | `.github/workflows/release-image.yml` | tag patterns `:X.Y.Z`, `:X.Y`, `:X`, `:edge` |
 | CI: Android build + APK artifact | `.github/workflows/android.yml` | `:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug` |
 | CI: auto-publish Release on tag | `.github/workflows/release.yml` | extracts `## [X.Y.Z]` from `CHANGELOG.md`; `prerelease` for `0.x` |
-| MCP server | `server/src/tangible/api/mcp_server.py` | `FastMCP`, `mcp_app()`, mounted at `/mcp`, tools: `list_collections`, `search_items`, `get_item`, `list_maintenance`, `list_due_alerts`, `list_low_stock` |
+| MCP server | `server/src/tangible/api/mcp_server.py` | `FastMCP`, `mcp_routes()`, `run_mcp()`, served at `/mcp`, tools: `list_collections`, `search_items`, `get_item`, `list_maintenance`, `list_due_alerts`, `list_low_stock`, `list_shopping_items` |
 | Item comment threads | `server/src/tangible/api/comments.py`, `models/item_comment.py`, `alembic/versions/0035_item_comments.py`, `web/src/lib/ItemComments.svelte` | `GET/POST /items/{id}/comments`, `GET /items/{id}/comments/{parent_id}/replies`, `PATCH/DELETE /comments/{id}`, `ItemComment`, `CommentAuthor`, `ItemComments` component |
 | Scraper plugin/adapter system | `server/src/tangible/services/metadata.py`, `api/metadata.py` | `register_adapter`, `register_barcode_adapter`, `discover_plugins`, `list_adapters`, `GET /metadata/adapters`, entry-point groups `tangible.scraper_adapter` / `tangible.barcode_adapter` |
 | Shared shopping list (ad-hoc + depleted-item feed) | `server/src/tangible/api/shopping.py`, `models/shopping.py`, `schemas/shopping.py`, `web/src/routes/grocery-list/+page.svelte`, `web/src/routes/+layout.svelte`, `web/src/lib/ShoppingStoreManager.svelte` | `ShoppingItem`, `GET/POST/PATCH/DELETE /lists`, `POST /lists/{id}/purchase`, `GET /lists/count`, `ShoppingFeedEntry`, conditional nav badge; `/grocery/*` 307-redirects to `/lists/*` for older clients |

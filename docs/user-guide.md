@@ -377,7 +377,8 @@ To connect your AI client:
    and `Authorization: Bearer <token>`.
 
 Available tools: `list_collections`, `search_items`, `get_item`,
-`list_maintenance`, `list_due_alerts`, `list_low_stock`.
+`list_maintenance`, `list_due_alerts`, `list_low_stock`,
+`list_shopping_items`. They only show what your own account can see.
 
 ## API tokens and CLI access
 

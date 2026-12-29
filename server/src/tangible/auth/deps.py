@@ -20,7 +20,7 @@ class AuthContext:
     via: str  # "session" | "token"
 
 
-def _bearer_token(request: Request) -> str | None:
+def bearer_token(request: Request) -> str | None:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth.split(" ", 1)[1].strip() or None
@@ -41,7 +41,7 @@ def get_current_user(
             if user is not None and user.is_active:
                 return AuthContext(user=user, via="session")
 
-    token = _bearer_token(request)
+    token = bearer_token(request)
     if token:
         user = api_token_user(db, raw_token=token)
         if user is not None and user.is_active:

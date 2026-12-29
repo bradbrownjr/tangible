@@ -4,14 +4,19 @@ Exposes a read-only set of MCP tools so AI assistants (Claude, Copilot,
 GPT, etc.) can query your inventory, maintenance history, and stock levels
 in natural language.
 
-Mount:
-    The FastAPI app mounts this at ``/mcp`` via ``app.mount("/mcp", mcp_app())``.
+Route:
+    ``mcp_routes()`` serves the endpoint at ``/mcp``. ``run_mcp()`` must be
+    entered in the FastAPI lifespan, because the SDK's session manager only
+    works while its task group is running.
 
 Auth:
-    All tool calls require a Bearer API token in the ``Authorization`` header,
-    identical to the rest of the Tangible API.  Configure your AI client with:
+    Every request needs a Bearer API token in the ``Authorization`` header.
+    Configure your AI client with:
         URL:   https://<your-host>/mcp
-        Token: <api token from Settings → API Tokens>
+        Token: <api token from Settings -> API Tokens>
+
+    Tools act as the owner of that token. They never take a user ID as an
+    argument, so a caller cannot ask for somebody else's data.
 
 Tools exposed:
     - list_collections     — enumerate all readable collections
@@ -20,91 +25,136 @@ Tools exposed:
     - list_maintenance     — list maintenance tasks for an item
     - list_due_alerts      — upcoming/overdue alerts across all collections
     - list_low_stock       — items below their minimum quantity
+    - list_shopping_items  — items still to buy
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-from sqlalchemy import or_, select
+from anyio import to_thread
+from fastapi import FastAPI
+from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DBSession
-from starlette.applications import Starlette
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
+from starlette.routing import BaseRoute, Route
+from starlette.types import Receive, Scope, Send
 
-from tangible.auth.deps import AuthContext, collection_role
-from tangible.auth.service import api_token_user, session_for_token
-from tangible.config import Settings
+from tangible.auth.deps import AuthContext, bearer_token, collection_role
+from tangible.auth.service import api_token_user
 from tangible.db import get_engine
 from tangible.models import (
     Collection,
     CollectionMembership,
     Item,
+    Location,
     MaintenanceCompletion,
     MaintenanceTask,
     ShoppingItem,
+    User,
 )
+from tangible.models.base import as_utc
+
+_USER_ID_STATE_KEY = "tangible_mcp_user_id"
+_MAX_RESULTS = 100
+
 
 # ---------------------------------------------------------------------------
-# Session helper (MCP tools run outside FastAPI's dependency injection)
+# Session and identity helpers (tools run outside FastAPI's dependencies)
 # ---------------------------------------------------------------------------
 
 
-def _new_session() -> DBSession:
-    """Open a new SQLAlchemy session using the initialized engine."""
-    from sqlalchemy.orm import sessionmaker
-    return sessionmaker(bind=get_engine(), autoflush=False, autocommit=False, future=True)()
+@contextmanager
+def _db_session() -> Iterator[DBSession]:
+    with DBSession(get_engine(), autoflush=False, future=True) as db:
+        yield db
+
+
+def _token_user_id(raw_token: str) -> str | None:
+    """Return the ID of the active user who owns ``raw_token``."""
+    with _db_session() as db:
+        user = api_token_user(db, raw_token=raw_token)
+        if user is None or not user.is_active:
+            return None
+        user_id = user.id
+        db.commit()  # keeps the token's last-used time
+        return user_id
+
+
+def _caller_id(ctx: Context) -> str:
+    """Return the user the current request was authenticated as."""
+    request = ctx.request_context.request
+    user_id = getattr(request.state, _USER_ID_STATE_KEY, None) if request else None
+    if not user_id:
+        raise RuntimeError("MCP tool called without an authenticated user")
+    return user_id
+
 
 # ---------------------------------------------------------------------------
-# Auth middleware
+# HTTP endpoint
 # ---------------------------------------------------------------------------
 
-_UNAUTHENTICATED = JSONResponse(
-    {"error": "Unauthorized — provide a Bearer API token or session cookie"},
-    status_code=401,
-)
-_FORBIDDEN = JSONResponse({"error": "Forbidden"}, status_code=403)
+
+class _McpEndpoint:
+    """ASGI endpoint: check the token, then hand the request to the MCP SDK."""
+
+    # SlowAPIMiddleware looks up a route's limits by its endpoint's name.
+    __name__ = "mcp_endpoint"
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        response, user_id = await self._check(Request(scope, receive))
+        if response is not None:
+            await response(scope, receive, send)
+            return
+        scope = {**scope, "state": {**scope.get("state", {}), _USER_ID_STATE_KEY: user_id}}
+        manager: StreamableHTTPSessionManager = scope["app"].state.mcp_manager
+        await manager.handle_request(scope, receive, send)
+
+    async def _check(self, request: Request) -> tuple[Response | None, str | None]:
+        token = bearer_token(request)
+        user_id = await to_thread.run_sync(_token_user_id, token) if token else None
+        if user_id is None:
+            return JSONResponse(
+                {"error": "Unauthorized. Send a Tangible API token as a Bearer token."},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            ), None
+        # Requests stand alone: there is no session to delete and no event
+        # stream to open, which the MCP transport spec answers with 405.
+        if request.method != "POST":
+            return JSONResponse(
+                {"error": "Method not allowed. MCP requests use POST."},
+                status_code=405,
+                headers={"Allow": "POST"},
+            ), None
+        return None, user_id
 
 
-class _BearerAuthMiddleware(BaseHTTPMiddleware):
-    """Validate Bearer token or session cookie before any MCP call."""
+def mcp_routes() -> list[BaseRoute]:
+    """Routes for the MCP endpoint, with and without a trailing slash."""
+    endpoint = _McpEndpoint()
+    return [Route("/mcp", endpoint=endpoint), Route("/mcp/", endpoint=endpoint)]
 
-    async def dispatch(self, request: Request, call_next):  # type: ignore[override]
-        # Allow unauthenticated probing of the SSE/HTTP endpoint metadata.
-        if request.method in {"GET", "HEAD"} and request.url.path.endswith("/"):
-            return await call_next(request)
 
-        settings: Settings = request.app.state.tangible_settings
-        db: DBSession = _new_session()
-        try:
-            auth_header = request.headers.get("authorization", "")
-            raw_token: str | None = None
-            if auth_header.lower().startswith("bearer "):
-                raw_token = auth_header.split(" ", 1)[1].strip() or None
+@asynccontextmanager
+async def run_mcp(app: FastAPI) -> AsyncIterator[None]:
+    """Run the MCP session manager for the lifetime of ``app``.
 
-            user = None
-            if raw_token:
-                user = api_token_user(db, raw_token=raw_token)
-            else:
-                cookie = request.cookies.get(settings.session_cookie_name)
-                if cookie:
-                    sess = session_for_token(db, raw_token=cookie)
-                    if sess is not None:
-                        from tangible.models import User
-                        user = db.get(User, sess.user_id)
-
-            if user is None or not user.is_active:
-                return _UNAUTHENTICATED
-
-            # Stash on request state so tools can retrieve it.
-            request.state.tangible_user_id = user.id
-        finally:
-            db.close()
-
-        return await call_next(request)
+    A manager can only be started once, so each app start gets a new one.
+    Stateless mode checks the token on every request, not once per session.
+    """
+    server = build_mcp_server()
+    server.streamable_http_app()  # creates the session manager
+    app.state.mcp_manager = server.session_manager
+    async with server.session_manager.run():
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +172,6 @@ def _readable_collection_ids(db: DBSession, user_id: str) -> list[str]:
     all_ids = list({*owned, *membered})
 
     # Filter to actual viewer-or-better role (respects soft rules)
-    from tangible.models import User
     user_obj = db.get(User, user_id)
     if user_obj is None:
         return []
@@ -134,13 +183,13 @@ def _readable_collection_ids(db: DBSession, user_id: str) -> list[str]:
     return readable
 
 
-def _item_to_dict(item: Item, db: DBSession | None = None) -> dict[str, Any]:
-    location_path: str | None = None
-    if item.location_id and db is not None:
-        from tangible.models import Location
-        loc = db.get(Location, item.location_id)
-        if loc is not None:
-            location_path = loc.full_path if hasattr(loc, "full_path") else loc.name
+def _iso(value: datetime | None) -> str | None:
+    value = as_utc(value)
+    return value.isoformat() if value else None
+
+
+def _item_to_dict(item: Item, db: DBSession) -> dict[str, Any]:
+    location = db.get(Location, item.location_id) if item.location_id else None
     return {
         "id": item.id,
         "title": item.title,
@@ -154,10 +203,10 @@ def _item_to_dict(item: Item, db: DBSession | None = None) -> dict[str, Any]:
         "purchase_price": float(item.purchase_price) if item.purchase_price else None,
         "current_value": float(item.current_value) if item.current_value else None,
         "currency": item.currency,
-        "acquired_at": item.acquired_at.isoformat() if item.acquired_at else None,
-        "expires_at": item.expires_at.isoformat() if item.expires_at else None,
-        "use_by_date": item.use_by_date.isoformat() if item.use_by_date else None,
-        "location": location_path,
+        "acquired_at": _iso(item.acquired_at),
+        "expires_at": _iso(item.expires_at),
+        "use_by_date": _iso(item.use_by_date),
+        "location": location.name if location else None,
         "collection_id": item.collection_id,
         "attrs": item.attrs,
         "identifiers": item.identifiers,
@@ -165,17 +214,16 @@ def _item_to_dict(item: Item, db: DBSession | None = None) -> dict[str, Any]:
 
 
 def _task_to_dict(task: MaintenanceTask, last_completion: MaintenanceCompletion | None) -> dict[str, Any]:
+    next_due_at = as_utc(task.next_due_at)
     return {
         "id": task.id,
-        "title": task.title,
-        "description": task.description,
+        "name": task.name,
+        "notes": task.notes,
         "interval_days": task.interval_days,
-        "next_due_at": task.next_due_at.isoformat() if task.next_due_at else None,
-        "last_completed_at": task.last_completed_at.isoformat() if task.last_completed_at else None,
+        "next_due_at": _iso(next_due_at),
+        "last_completed_at": _iso(task.last_completed_at),
         "last_completion_note": last_completion.notes if last_completion else None,
-        "overdue": (
-            task.next_due_at is not None and task.next_due_at < datetime.now(UTC)
-        ),
+        "overdue": next_due_at is not None and next_due_at < datetime.now(UTC),
     }
 
 
@@ -183,7 +231,7 @@ def _task_to_dict(task: MaintenanceTask, last_completion: MaintenanceCompletion 
 # MCP server factory
 # ---------------------------------------------------------------------------
 
-def build_mcp_server(settings: Settings) -> FastMCP:
+def build_mcp_server() -> FastMCP:
     """Build and return a configured FastMCP instance."""
 
     mcp = FastMCP(
@@ -193,6 +241,11 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             "Use these tools to answer questions about what they own, "
             "maintenance history, stock levels, and upcoming due dates."
         ),
+        stateless_http=True,
+        json_response=True,
+        # The SDK's default only accepts localhost. Host names are already
+        # checked by TrustedHostMiddleware, and every request needs a token.
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
 
     # ------------------------------------------------------------------
@@ -202,11 +255,10 @@ def build_mcp_server(settings: Settings) -> FastMCP:
     @mcp.tool(
         description="List all collections the user can access. Returns id, name, description."
     )
-    def list_collections(user_id: str) -> list[dict]:
-        """Return all readable collections for the given user."""
-        db = _new_session()
-        try:
-            from sqlalchemy import func
+    def list_collections(ctx: Context) -> list[dict]:
+        """Return all readable collections for the token owner."""
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             cids = _readable_collection_ids(db, user_id)
             rows = db.scalars(select(Collection).where(Collection.id.in_(cids))).all()
             return [
@@ -222,8 +274,6 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                 }
                 for c in rows
             ]
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: search_items
@@ -238,7 +288,7 @@ def build_mcp_server(settings: Settings) -> FastMCP:
         )
     )
     def search_items(
-        user_id: str,
+        ctx: Context,
         query: str = "",
         collection_id: str = "",
         include_archived: bool = False,
@@ -246,8 +296,8 @@ def build_mcp_server(settings: Settings) -> FastMCP:
         wanted: bool | None = None,
         limit: int = 50,
     ) -> list[dict]:
-        db = _new_session()
-        try:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             cids = _readable_collection_ids(db, user_id)
             if collection_id:
                 if collection_id not in cids:
@@ -272,11 +322,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                         Item.notes.ilike(q),
                     )
                 )
-            stmt = stmt.order_by(Item.title).limit(min(limit, 100))
+            stmt = stmt.order_by(Item.title).limit(max(1, min(limit, _MAX_RESULTS)))
             items = db.scalars(stmt).all()
             return [_item_to_dict(i, db) for i in items]
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: get_item
@@ -285,9 +333,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
     @mcp.tool(
         description="Fetch full details of a single item by its ID."
     )
-    def get_item(user_id: str, item_id: str) -> dict | None:
-        db = _new_session()
-        try:
+    def get_item(ctx: Context, item_id: str) -> dict | None:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             item = db.get(Item, item_id)
             if item is None:
                 return None
@@ -295,8 +343,6 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             if item.collection_id not in cids:
                 return None
             return _item_to_dict(item, db)
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: list_maintenance
@@ -308,9 +354,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             "Includes interval, next due date, last completed date, and whether overdue."
         )
     )
-    def list_maintenance(user_id: str, item_id: str) -> list[dict] | str:
-        db = _new_session()
-        try:
+    def list_maintenance(ctx: Context, item_id: str) -> list[dict] | str:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             item = db.get(Item, item_id)
             if item is None:
                 return "Item not found."
@@ -333,8 +379,6 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                 )
                 result.append(_task_to_dict(task, last))
             return result
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: list_due_alerts
@@ -347,10 +391,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             "within_days controls how far ahead to look (default 30)."
         )
     )
-    def list_due_alerts(user_id: str, within_days: int = 30) -> list[dict]:
-        db = _new_session()
-        try:
-            from tangible.models import User
+    def list_due_alerts(ctx: Context, within_days: int = 30) -> list[dict]:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             user = db.get(User, user_id)
             if user is None:
                 return []
@@ -363,15 +406,13 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                     "kind": a.kind,
                     "severity": a.severity,
                     "title": a.title,
-                    "due_at": a.due_at.isoformat() if a.due_at else None,
+                    "due_at": _iso(a.due_at),
                     "collection_id": a.collection_id,
                     "item_id": a.item_id,
                     "details": a.details,
                 }
                 for a in alerts
             ]
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: list_low_stock
@@ -383,9 +424,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             "Useful for answering 'do I have enough X?' questions."
         )
     )
-    def list_low_stock(user_id: str, collection_id: str = "") -> list[dict]:
-        db = _new_session()
-        try:
+    def list_low_stock(ctx: Context, collection_id: str = "") -> list[dict]:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             cids = _readable_collection_ids(db, user_id)
             if collection_id:
                 if collection_id not in cids:
@@ -405,8 +446,6 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                 .order_by(Item.title)
             )
             return [_item_to_dict(i, db) for i in db.scalars(stmt).all()]
-        finally:
-            db.close()
 
     # ------------------------------------------------------------------
     # Tool: list_shopping_items
@@ -419,9 +458,9 @@ def build_mcp_server(settings: Settings) -> FastMCP:
             "omit to return items from all list types."
         )
     )
-    def list_shopping_items(user_id: str, list_type: str = "") -> list[dict]:
-        db = _new_session()
-        try:
+    def list_shopping_items(ctx: Context, list_type: str = "") -> list[dict]:
+        user_id = _caller_id(ctx)
+        with _db_session() as db:
             cids = _readable_collection_ids(db, user_id)
             if not cids:
                 return []
@@ -451,18 +490,5 @@ def build_mcp_server(settings: Settings) -> FastMCP:
                 }
                 for r in rows
             ]
-        finally:
-            db.close()
 
     return mcp
-
-
-def mcp_app(settings: Settings) -> Starlette:
-    """Return a mounted Starlette app for the MCP server."""
-    server = build_mcp_server(settings)
-    app = server.streamable_http_app()
-    # Stash settings so the auth middleware can reach them.
-    app.state.tangible_settings = settings
-    # Wrap with auth middleware.
-    app.add_middleware(_BearerAuthMiddleware)
-    return app

@@ -536,11 +536,19 @@ Available MCP tools:
 | `list_maintenance` | Upcoming and overdue maintenance tasks |
 | `list_due_alerts` | Items/docs with expiry within a window |
 | `list_low_stock` | Items whose quantity is at or below minimum |
+| `list_shopping_items` | Items still to buy, from any shopping list |
 
-To verify the endpoint is running:
+Tools only return what the token's owner can see. A browser sign-in is not
+enough: every request needs a token.
+
+To verify the endpoint is running, ask it for its tools:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" https://tangible.example.com/mcp
+curl -X POST https://tangible.example.com/mcp \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
 ```
 
 The endpoint uses the same rate limits as the standard API
@@ -552,7 +560,7 @@ proxy layer if you do not want AI access.
 | Variable | Default | Notes |
 |---|---|---|
 | `TANGIBLE_RATE_LIMIT_LOGIN` | `5/minute` | Per-IP, login + register |
-| `TANGIBLE_RATE_LIMIT_API` | `120/minute` | Per-token (or per-IP for unauth) |
+| `TANGIBLE_RATE_LIMIT_API` | `300/minute` | Per-IP |
 
 Rate-limit hits return `429 Too Many Requests` with a
 `Retry-After` header.
