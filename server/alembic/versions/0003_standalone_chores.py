@@ -18,6 +18,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # 0001 builds a new database from the current models, so the column is
+    # already there on a fresh install.
+    columns = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("chores")}
+    if "owner_user_id" in columns:
+        return
+
     # Make collection_id nullable (standalone chores have no collection)
     with op.batch_alter_table("chores") as batch_op:
         batch_op.alter_column(

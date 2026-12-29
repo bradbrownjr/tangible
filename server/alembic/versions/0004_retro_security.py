@@ -19,6 +19,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # 0001 builds a new database from the current models, so the tables are
+    # already there on a fresh install.
+    if sa.inspect(op.get_bind()).has_table("retro_login_attempts"):
+        return
+
     op.create_table(
         "retro_login_attempts",
         sa.Column("id", sa.String(26), primary_key=True, nullable=False),
