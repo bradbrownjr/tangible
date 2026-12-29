@@ -37,10 +37,10 @@ export function initI18n(): void {
         // localStorage may be disabled
     }
 
-    init({
-        fallbackLocale: 'en',
-        initialLocale: saved || getLocaleFromNavigator() || 'en',
-    });
+    // Browsers report regions ('en-US'); the language list has only 'en'.
+    const [language] = (saved || getLocaleFromNavigator() || 'en').split('-');
+    const supported = LOCALES.some(({ code }) => code === language);
+    init({ fallbackLocale: 'en', initialLocale: supported ? language : 'en' });
 }
 
 export function setLocale(code: string): void {
