@@ -19,7 +19,9 @@ ARG UV_VERSION=0.5.4
 # ----------------------------------------------------------------------------
 # Stage 1: build the web SPA
 # ----------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-alpine AS web-builder
+# The output is static files, the same on every platform, so build on the host
+# platform. Under ARM emulation this build hangs.
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web-builder
 WORKDIR /src/web
 
 COPY web/package.json web/package-lock.json* ./
