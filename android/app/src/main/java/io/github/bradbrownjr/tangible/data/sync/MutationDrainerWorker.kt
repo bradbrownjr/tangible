@@ -63,20 +63,23 @@ class MutationDrainerWorker @AssistedInject constructor(
                         )
                     }
                     "CREATE_CHORE" -> {
-                        val collectionId = payload.getString("collection_id")
+                        // A chore without a collection is queued with a JSON null here.
+                        val collectionId = if (!payload.isNull("collection_id")) payload.getString("collection_id") else null
                         val name = payload.getString("name")
                         val notes = if (!payload.isNull("notes")) payload.getString("notes") else null
                         val intervalDays = if (!payload.isNull("interval_days")) payload.getInt("interval_days") else null
                         val nextDueAt = if (payload.has("next_due_at") && !payload.isNull("next_due_at")) payload.getString("next_due_at") else null
-                        api.createChore(
-                            collectionId,
-                            ChoreCreateDto(
-                                name = name,
-                                notes = notes,
-                                interval_days = intervalDays,
-                                next_due_at = nextDueAt,
-                            ),
+                        val chore = ChoreCreateDto(
+                            name = name,
+                            notes = notes,
+                            interval_days = intervalDays,
+                            next_due_at = nextDueAt,
                         )
+                        if (collectionId == null) {
+                            api.createStandaloneChore(chore)
+                        } else {
+                            api.createChore(collectionId, chore)
+                        }
                     }
                     else -> {
                         // Unknown mutation type — drop it to avoid blocking the queue.
