@@ -4,6 +4,26 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.94] — 2026-12-29
+
+### Security
+- The retro web and telnet servers now only show and change what your account
+  has access to. Disabled accounts can no longer sign in to them.
+- Updated the web app's framework to fix known security flaws.
+
+### Fixed
+- Times are now correct in your time zone. Saving an item no longer moves its
+  purchase, use-by, frozen and opened dates. Due times you set on tasks before
+  this update may show a few hours off; set them again to correct them.
+- AI assistants can connect to Tangible again, and only see what your account
+  can see.
+- Recurring chores can be marked done again, including from the Tasks page.
+- Android: chores added offline without a collection are no longer lost.
+- Telnet no longer disconnects right after you sign in.
+- Old links to a collection's members, chores, locations, bundles and templates
+  work again.
+- Fixed missing labels and a blank language setting.
+
 ## [0.25.93] — 2026-12-29
 
 ### Security
