@@ -1,5 +1,7 @@
 import { redirect } from '@sveltejs/kit';
+import type { PageLoad } from './$types';
 
-export function load({ params }: { params: Record<string, string> }) {
+// Opened as a dialog on the collection page. Old links land there instead.
+export const load: PageLoad = ({ params }) => {
     redirect(302, `/collections/${params.id}`);
-}
+};
