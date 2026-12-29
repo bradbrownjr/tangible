@@ -16,6 +16,7 @@
     import MarkOwnedDialog from './modals/MarkOwnedDialog.svelte';
     import ArchiveItemDialog from './modals/ArchiveItemDialog.svelte';
     import FlagItemDialog from './modals/FlagItemDialog.svelte';
+    import { fromLocalInput } from '#lib/dates.ts';
 
     let collection = $state<Collection | null>(null);
     let items = $state<Item[]>([]);
@@ -492,7 +493,7 @@
                 collection_id: cid,
                 item_ids: selectedItemIds,
                 contact_id: selectedBulkContactId,
-                due_at: bulkLoanDueAt ? new Date(bulkLoanDueAt).toISOString() : undefined,
+                due_at: fromLocalInput(bulkLoanDueAt) ?? undefined,
             });
             await load();
             clearSelection();
@@ -675,7 +676,7 @@
     async function markOwnedConfirmed(ownedAt: string, ownedPrice: string) {
         if (!pendingOwnedItemId) return;
         const payload: Record<string, unknown> = { wanted: false };
-        if (ownedAt) payload.acquired_at = new Date(ownedAt).toISOString();
+        if (ownedAt) payload.acquired_at = fromLocalInput(ownedAt);
         if (ownedPrice.trim()) payload.purchase_price = Number(ownedPrice);
         await api.patch(`/items/${pendingOwnedItemId}`, payload);
         pendingOwnedItemId = null;

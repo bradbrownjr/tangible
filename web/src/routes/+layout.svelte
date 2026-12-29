@@ -13,6 +13,7 @@
     import AlertsDropdown from '#lib/AlertsDropdown.svelte';
     import Toast from '#lib/Toast.svelte';
     import Icon from '#lib/Icon.svelte';
+    import { parseDate } from '#lib/dates.ts';
 
     // Initialise i18n synchronously so strings are ready before first render.
     initI18n();
@@ -140,7 +141,7 @@
                     for (const alert of alerts) {
                         if (!enabledKinds.has(alert.kind)) continue;
                         const lead = (kindLeadDays[alert.kind] ?? 7) * 86400 * 1000;
-                        const due = new Date(alert.due_at).getTime();
+                        const due = parseDate(alert.due_at).getTime();
                         if (due - now <= lead) {
                             new Notification(alert.title, { body: alert.details ?? undefined, tag: alert.id });
                         }

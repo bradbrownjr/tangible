@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import ulid_str, utcnow
+from tangible.models.base import UtcDateTime, ulid_str, utcnow
 
 
 class RetroLoginAttempt(Base):
@@ -20,7 +20,7 @@ class RetroLoginAttempt(Base):
     ip_address: Mapped[str] = mapped_column(String(45), nullable=False, index=True)
     interface: Mapped[str] = mapped_column(String(16), nullable=False)  # "http" | "telnet"
     attempted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+        UtcDateTime, nullable=False, default=utcnow, index=True
     )
     success: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -35,15 +35,15 @@ class RetroBannedIP(Base):
     interface: Mapped[str] = mapped_column(String(16), nullable=False)  # "http" | "telnet"
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     banned_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
+        UtcDateTime, nullable=False, default=utcnow
     )
     # None = permanent ban (requires admin to unban)
     ban_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
+        UtcDateTime, nullable=True, default=None
     )
     admin_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     unbanned_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
+        UtcDateTime, nullable=True, default=None
     )
     unbanned_by_user_id: Mapped[str | None] = mapped_column(
         String(26),

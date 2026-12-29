@@ -5,6 +5,7 @@
     import { api, type Chore, type Collection } from '#lib/api.ts';
     import { Button, ConfirmDialog, Modal } from '#lib/components/index.ts';
     import Icon from '#lib/Icon.svelte';
+    import { daysUntil, toLocalDateInput } from '#lib/dates.ts';
 
     let collection = $state<Collection | null>(null);
     let chores = $state<Chore[]>([]);
@@ -82,7 +83,7 @@
         editName = ch.name;
         editNotes = ch.notes ?? '';
         editIntervalDays = ch.interval_days ? String(ch.interval_days) : '';
-        editNextDueAt = ch.next_due_at ? ch.next_due_at.slice(0, 10) : '';
+        editNextDueAt = toLocalDateInput(ch.next_due_at);
     }
 
     async function saveEdit(id: string) {
@@ -148,7 +149,7 @@
     }
 
     async function snooze(id: string) {
-        const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+        const tomorrow = toLocalDateInput(new Date(Date.now() + 86400000));
         try {
             await api.patch(`/chores/${id}`, { next_due_at: tomorrow });
             await load();
@@ -157,9 +158,9 @@
         }
     }
 
-    function daysUntil(isoDate: string | null): string {
+    function dueLabel(isoDate: string | null): string {
         if (!isoDate) return '';
-        const diff = Math.round((new Date(isoDate).getTime() - Date.now()) / 86400000);
+        const diff = daysUntil(isoDate);
         if (diff < 0) return $_('maintenance.days_overdue', { values: { days: Math.abs(diff) } });
         if (diff === 0) return $_('maintenance.due_today');
         return $_('maintenance.in_days', { values: { days: diff } });
@@ -167,7 +168,7 @@
 
     function isOverdue(isoDate: string | null): boolean {
         if (!isoDate) return false;
-        return new Date(isoDate).getTime() < Date.now();
+        return daysUntil(isoDate) < 0;
     }
 </script>
 
@@ -232,7 +233,7 @@
                             <span class="chore-name">{ch.name}</span>
                             {#if ch.next_due_at}
                                 <span class="due-badge" class:overdue={isOverdue(ch.next_due_at)}>
-                                    {daysUntil(ch.next_due_at)}
+                                    {dueLabel(ch.next_due_at)}
                                 </span>
                             {/if}
                             {#if ch.interval_days}

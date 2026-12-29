@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 if TYPE_CHECKING:
     from tangible.models.item import Item
@@ -36,12 +36,12 @@ class ItemLot(ULIDPrimaryKey, TimestampMixin, Base):
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
 
-    purchased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    use_by_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
-    date_frozen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    date_opened: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    disposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purchased_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    use_by_date: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
+    date_frozen: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    date_opened: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    disposed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     # Opaque key supplied by the client (e.g. Android offline queue UUID) to
     # prevent duplicate lots when a restock is retried after a network failure.

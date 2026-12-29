@@ -4,6 +4,7 @@
     import { _ } from 'svelte-i18n';
     import { EmptyState } from '#lib/components/index.ts';
     import Icon from '#lib/Icon.svelte';
+    import { daysUntil } from '#lib/dates.ts';
 
     let alerts = $state<DueAlert[]>([]);
     let loading = $state(true);
@@ -26,7 +27,7 @@
 
     function daysLabel(isoDate: string | null): string {
         if (!isoDate) return '';
-        const diff = Math.round((new Date(isoDate).getTime() - Date.now()) / 86400000);
+        const diff = daysUntil(isoDate);
         if (diff < 0) return $_('maintenance.days_overdue', { values: { days: Math.abs(diff) } });
         if (diff === 0) return $_('maintenance.due_today');
         return $_('maintenance.in_days', { values: { days: diff } });

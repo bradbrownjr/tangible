@@ -70,6 +70,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
+import io.github.bradbrownjr.tangible.data.daysUntil
+import io.github.bradbrownjr.tangible.data.isPast
+import io.github.bradbrownjr.tangible.data.localDateLabel
 import io.github.bradbrownjr.tangible.data.remote.ChoreCompletePayloadDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreDto
@@ -415,20 +418,13 @@ fun MaintenanceScreen(
 }
 
 private fun choreRelativeDaysLabel(isoDate: String): String {
-    return try {
-        val now = java.time.Instant.now()
-        val target = java.time.Instant.parse(isoDate)
-        val diffMs = target.toEpochMilli() - now.toEpochMilli()
-        val diffDays = Math.ceil(diffMs.toDouble() / (1000.0 * 60 * 60 * 24)).toLong()
-        when {
-            diffDays < -1 -> "${-diffDays} days overdue"
-            diffDays == -1L -> "1 day overdue"
-            diffDays == 0L -> "Due today"
-            diffDays == 1L -> "Due tomorrow"
-            else -> "In $diffDays days"
-        }
-    } catch (e: Exception) {
-        isoDate.take(10)
+    val days = daysUntil(isoDate) ?: return isoDate.take(10)
+    return when {
+        days < -1 -> "${-days} days overdue"
+        days == -1L -> "1 day overdue"
+        days == 0L -> "Due today"
+        days == 1L -> "Due tomorrow"
+        else -> "In $days days"
     }
 }
 
@@ -442,7 +438,7 @@ private fun ChoreCard(
     val isCompletable: Boolean = if (chore.interval_days == null) {
         chore.last_completed_at == null
     } else {
-        chore.next_due_at == null || chore.next_due_at <= java.time.Instant.now().toString()
+        chore.next_due_at == null || isPast(chore.next_due_at)
     }
     Card(modifier = Modifier.fillMaxWidth().alpha(if (isCompletable) 1f else 0.5f)) {
         Row(
@@ -794,7 +790,7 @@ private fun TaskCard(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val isOverdue = task.due_at != null && task.due_at < java.time.Instant.now().toString().take(10)
+    val isOverdue = task.due_at != null && (daysUntil(task.due_at) ?: 0) < 0
     Card(modifier = Modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -840,8 +836,8 @@ private fun TaskCard(
             }
             if (task.due_at != null) {
                 Text(
-                    text = if (isOverdue) stringResource(R.string.alert_overdue, task.due_at.take(10))
-                           else stringResource(R.string.alert_due, task.due_at.take(10)),
+                    text = if (isOverdue) stringResource(R.string.alert_overdue, localDateLabel(task.due_at))
+                           else stringResource(R.string.alert_due, localDateLabel(task.due_at)),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -858,7 +854,8 @@ private fun TaskEditDialog(
 ) {
     var title by remember { mutableStateOf(task.title) }
     var notes by remember { mutableStateOf(task.notes ?: "") }
-    var dueAt by remember { mutableStateOf(task.due_at?.take(10) ?: "") }
+    val savedDay = task.due_at?.let { localDateLabel(it) } ?: ""
+    var dueAt by remember { mutableStateOf(savedDay) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit)) },
@@ -893,7 +890,8 @@ private fun TaskEditDialog(
                         onSave(
                             title.trim(),
                             notes.trim().ifEmpty { null },
-                            dueAt.trim().ifEmpty { null },
+                            // The field shows only the day. Keep the time if the day is unchanged.
+                            if (dueAt.trim() == savedDay) task.due_at else dueAt.trim().ifEmpty { null },
                         )
                     }
                 },

@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 
 class MetadataCacheEntry(ULIDPrimaryKey, TimestampMixin, Base):
@@ -21,4 +21,4 @@ class MetadataCacheEntry(ULIDPrimaryKey, TimestampMixin, Base):
     provider: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     external_id: Mapped[str] = mapped_column(String(255), nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)

@@ -53,6 +53,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.localDateLabel
 import io.github.bradbrownjr.tangible.data.remote.ChoreCompletePayloadDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreDto
@@ -399,7 +400,7 @@ private fun ChoreCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 chore.next_due_at?.let { due ->
-                    val dateStr = due.take(10) // ISO date portion
+                    val dateStr = localDateLabel(due)
                     Text(
                         stringResource(R.string.chore_due_label, dateStr),
                         style = MaterialTheme.typography.bodySmall,
@@ -414,7 +415,7 @@ private fun ChoreCard(
                     )
                 }
                 chore.last_completed_at?.let { last ->
-                    val dateStr = last.take(10)
+                    val dateStr = localDateLabel(last)
                     Text(
                         stringResource(R.string.chore_last_done_label, dateStr),
                         style = MaterialTheme.typography.bodySmall,

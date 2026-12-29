@@ -17,11 +17,11 @@ import json
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 if TYPE_CHECKING:
     from tangible.models.collection import Collection
@@ -73,7 +73,7 @@ class ShoppingItem(ULIDPrimaryKey, TimestampMixin, Base):
     )
 
     purchased_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
     purchased_by_user_id: Mapped[str | None] = mapped_column(
         String(26),
@@ -157,7 +157,7 @@ class BarcodeHint(Base):
         String(32), nullable=False, default="groceries", server_default="groceries"
     )
     hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
 
 
 class UserListType(ULIDPrimaryKey, TimestampMixin, Base):

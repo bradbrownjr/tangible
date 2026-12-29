@@ -6,6 +6,7 @@
     import { EmptyState } from '#lib/components/index.ts';
     import Icon from '#lib/Icon.svelte';
     import { showError } from '#lib/toast.ts';
+    import { daysUntil, fromLocalInput, parseDate, toLocalInput } from '#lib/dates.ts';
 
     let alerts = $state<DueAlert[]>([]);
     let loading = $state(true);
@@ -57,7 +58,7 @@
 
     function daysLabel(isoDate: string | null): string {
         if (!isoDate) return '';
-        const diff = Math.round((new Date(isoDate).getTime() - Date.now()) / 86400000);
+        const diff = daysUntil(isoDate);
         if (diff < 0) return $_('maintenance.days_overdue', { values: { days: Math.abs(diff) } });
         if (diff === 0) return $_('maintenance.due_today');
         return $_('maintenance.in_days', { values: { days: diff } });
@@ -130,7 +131,7 @@
             const t = await api.post<StandaloneTask>(`/collections/${newCollectionId}/tasks`, {
                 title: newTitle.trim(),
                 notes: newNotes.trim() || null,
-                due_at: newDueAt || null,
+                due_at: fromLocalInput(newDueAt),
             });
             myTasks = [...myTasks, t];
             newTitle = '';
@@ -174,8 +175,7 @@
         editingTaskId = task.id;
         editTaskTitle = task.title;
         editTaskNotes = task.notes ?? '';
-        // Convert ISO string to datetime-local format (trim seconds/ms)
-        editTaskDueAt = task.due_at ? task.due_at.slice(0, 16) : '';
+        editTaskDueAt = toLocalInput(task.due_at);
     }
 
     async function saveTaskEdit(id: string) {
@@ -186,7 +186,7 @@
             const updated = await api.patch<StandaloneTask>(`/tasks/${id}`, {
                 title: editTaskTitle.trim(),
                 notes: editTaskNotes.trim() || null,
-                due_at: editTaskDueAt || null,
+                due_at: fromLocalInput(editTaskDueAt),
             });
             myTasks = myTasks.map(t => t.id === id ? updated : t);
             editingTaskId = null;
@@ -330,7 +330,7 @@
     function isChoreCompletable(chore: Chore): boolean {
         if (chore.interval_days === null) return chore.last_completed_at === null;
         if (!chore.next_due_at) return true;
-        return new Date(chore.next_due_at) <= new Date();
+        return parseDate(chore.next_due_at) <= new Date();
     }
 
     async function createChore() {
@@ -655,7 +655,7 @@
     {:else}
         <ul class="alert-list">
             {#each myTasks as task (task.id)}
-                {@const overdue = !!task.due_at && new Date(task.due_at) < new Date()}
+                {@const overdue = !!task.due_at && parseDate(task.due_at) < new Date()}
                 {@const hasDue = !!task.due_at}
                 <li
                     class="alert-card task-card"

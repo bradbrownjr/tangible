@@ -7,7 +7,9 @@ import time
 from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, String
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 # A small ULID-like 26-char Crockford base32 ID; sortable by time.
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -30,12 +32,29 @@ def utcnow() -> datetime:
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
-    """Return ``dt`` with UTC tzinfo attached when naive (SQLite returns naive)."""
+    """Return ``dt`` in UTC. A naive value is taken to be UTC already."""
     if dt is None:
         return None
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
-    return dt
+    return dt.astimezone(UTC)
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """A date and time that is stored as UTC and always read back as UTC.
+
+    SQLite and MySQL store no time zone: they drop the offset without
+    converting the value, and return it naive.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return as_utc(value)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return as_utc(value)
 
 
 class ULIDPrimaryKey:
@@ -48,8 +67,8 @@ class TimestampMixin:
     """Mixin adding ``created_at`` / ``updated_at`` columns."""
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, nullable=False
+        UtcDateTime, default=utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+        UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False
     )

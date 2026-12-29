@@ -175,8 +175,8 @@
                 {#each tokens as t (t.id)}
                     <tr>
                         <td>{t.name}</td>
-                        <td>{t.last_used_at ?? '—'}</td>
-                        <td>{t.expires_at ?? 'never'}</td>
+                        <td>{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : '—'}</td>
+                        <td>{t.expires_at ? new Date(t.expires_at).toLocaleString() : 'never'}</td>
                         <td>
                             <Button variant="danger" onclick={() => (revokeTokenId = t.id)}>{$_('settings.token_revoke_button')}</Button>
                         </td>

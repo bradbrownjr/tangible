@@ -3,6 +3,7 @@
     import { api } from '#lib/api.ts';
     import type { Category, Item } from '#lib/api.ts';
     import Icon from '#lib/Icon.svelte';
+    import { fromLocalInput, toLocalInput } from '#lib/dates.ts';
 
     interface Props {
         item: Item | null;
@@ -50,10 +51,10 @@
             editCategorySlug = item.category_slug ?? null;
             editCondition = item.condition ?? '';
             editQuantity = item.quantity;
-            editPurchasedAt = item.purchased_at ? new Date(item.purchased_at).toISOString().slice(0, 16) : '';
-            editUseByDate = item.use_by_date ? new Date(item.use_by_date).toISOString().slice(0, 16) : '';
-            editDateFrozen = item.date_frozen ? new Date(item.date_frozen).toISOString().slice(0, 16) : '';
-            editDateOpened = item.date_opened ? new Date(item.date_opened).toISOString().slice(0, 16) : '';
+            editPurchasedAt = toLocalInput(item.purchased_at);
+            editUseByDate = toLocalInput(item.use_by_date);
+            editDateFrozen = toLocalInput(item.date_frozen);
+            editDateOpened = toLocalInput(item.date_opened);
             saving = false;
 
             if (!conditionSuggestions.length) {
@@ -84,10 +85,10 @@
             attrs: attrsPayload,
         };
         if (isConsumable(item.category_slug)) {
-            updatePayload.purchased_at = editPurchasedAt ? new Date(editPurchasedAt).toISOString() : null;
-            updatePayload.use_by_date = editUseByDate ? new Date(editUseByDate).toISOString() : null;
-            updatePayload.date_frozen = editDateFrozen ? new Date(editDateFrozen).toISOString() : null;
-            updatePayload.date_opened = editDateOpened ? new Date(editDateOpened).toISOString() : null;
+            updatePayload.purchased_at = fromLocalInput(editPurchasedAt);
+            updatePayload.use_by_date = fromLocalInput(editUseByDate);
+            updatePayload.date_frozen = fromLocalInput(editDateFrozen);
+            updatePayload.date_opened = fromLocalInput(editDateOpened);
         }
         try {
             await onSave(item.id, updatePayload);

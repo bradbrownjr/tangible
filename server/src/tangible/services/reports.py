@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DBSession
 
 from tangible.models import Collection, Item, Photo
+from tangible.models.base import as_utc, utcnow
 
 
 class CollectionReport:
@@ -43,7 +44,7 @@ class CollectionReport:
             "total_items": total_count,
             "total_value": float(total_value),
             "average_item_value": float(total_value / total_count) if total_count > 0 else 0,
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": utcnow().isoformat(),
         }
 
     def generate_csv_export(self, include_archived: bool = False) -> str:
@@ -98,7 +99,7 @@ class CollectionReport:
             # Add manifest with collection info
             manifest = {
                 "collection": self.collection.name,
-                "exported_at": datetime.utcnow().isoformat(),
+                "exported_at": utcnow().isoformat(),
                 "total_items": len(items),
                 "total_value": float(sum(item.value or Decimal(0) for item in items)),
             }
@@ -130,7 +131,7 @@ class CollectionReport:
 
         lines = [
             f"BILL OF MATERIALS - {self.collection.name}",
-            f"Generated: {datetime.utcnow().isoformat()}",
+            f"Generated: {utcnow().isoformat()}",
             "",
             f"Total Items: {len(items)}",
             f"Total Value: ${sum(item.value or Decimal(0) for item in items)}",
@@ -212,12 +213,12 @@ class CollectionReport:
                             "disposition_note": i.disposition_note,
                             "original_value": float(i.current_value) if i.current_value else None,
                         }
-                        for i in sorted(items_list, key=lambda x: x.disposition_at or datetime.min, reverse=True)
+                        for i in sorted(items_list, key=lambda x: x.disposition_at or as_utc(datetime.min), reverse=True)
                     ],
                 }
                 for dtype, items_list in sorted(by_type.items())
             },
             "total_disposition_value": float(total_disposed_value),
             "total_original_value": float(total_original_value),
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": utcnow().isoformat(),
         }

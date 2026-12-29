@@ -1,6 +1,7 @@
 <script lang="ts">
     import { Modal } from '#lib/components/index.ts';
     import { _ } from 'svelte-i18n';
+    import { toLocalInput } from '#lib/dates.ts';
 
     interface Props {
         open: boolean;
@@ -16,7 +17,7 @@
 
     $effect(() => {
         if (open) {
-            ownedAt = new Date().toISOString().slice(0, 16);
+            ownedAt = toLocalInput(new Date());
             ownedPrice = '';
         }
     });

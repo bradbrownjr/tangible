@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 if TYPE_CHECKING:
     from tangible.models.item import Item
@@ -32,7 +32,7 @@ class Document(ULIDPrimaryKey, TimestampMixin, Base):
     # category ∈ {"receipt","manual","warranty","other"} - free-form, advisory
     category: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
     uploaded_by: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

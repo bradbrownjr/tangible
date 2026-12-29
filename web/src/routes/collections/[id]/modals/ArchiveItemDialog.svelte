@@ -1,6 +1,7 @@
 <script lang="ts">
     import { Modal } from '#lib/components/index.ts';
     import { _ } from 'svelte-i18n';
+    import { fromLocalInput, toLocalInput } from '#lib/dates.ts';
 
     interface ArchivePayload {
         disposition_type: 'archived' | 'sold' | 'disposed' | 'donated';
@@ -28,7 +29,7 @@
     $effect(() => {
         if (open) {
             dispositionType = 'archived';
-            dispositionAt = new Date().toISOString().slice(0, 16);
+            dispositionAt = toLocalInput(new Date());
             dispositionAmount = '';
             dispositionBuyer = '';
             dispositionNote = '';
@@ -37,7 +38,7 @@
 
     function confirm() {
         const payload: ArchivePayload = { disposition_type: dispositionType };
-        if (dispositionAt) payload.disposition_at = new Date(dispositionAt).toISOString();
+        payload.disposition_at = fromLocalInput(dispositionAt) ?? undefined;
         if (dispositionBuyer.trim()) payload.disposition_buyer = dispositionBuyer.trim();
         if (dispositionNote.trim()) payload.disposition_note = dispositionNote.trim();
         if (dispositionAmount.trim()) payload.disposition_amount = Number(dispositionAmount);

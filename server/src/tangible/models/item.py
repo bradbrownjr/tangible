@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 if TYPE_CHECKING:
         from tangible.models.category import Category
@@ -41,8 +41,8 @@ class Item(ULIDPrimaryKey, TimestampMixin, Base):
     purchase_price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     current_value: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
-    acquired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    acquired_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
     location_id: Mapped[str | None] = mapped_column(
         String(26),
         ForeignKey("locations.id", ondelete="SET NULL"),
@@ -51,14 +51,14 @@ class Item(ULIDPrimaryKey, TimestampMixin, Base):
     )
 
     # Consumable-specific dates for FIFO management (e.g. pantry items).
-    purchased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    use_by_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
-    date_frozen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    date_opened: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purchased_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    use_by_date: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
+    date_frozen: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    date_opened: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     # Optional review flag (cleared on the next edit or explicit dismiss).
     flagged_note: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flagged_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     # JSON blobs for type-specific fields and external identifiers
     identifiers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -74,9 +74,9 @@ class Item(ULIDPrimaryKey, TimestampMixin, Base):
     wanted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Archival/disposition tracking for sold/disposed/donated items.
-    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    archived_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
     disposition_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    disposition_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    disposition_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     disposition_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     disposition_buyer: Mapped[str | None] = mapped_column(String(256), nullable=True)
     buyer_id: Mapped[str | None] = mapped_column(

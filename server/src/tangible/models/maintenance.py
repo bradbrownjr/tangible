@@ -6,11 +6,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey
+from tangible.models.base import TimestampMixin, ULIDPrimaryKey, UtcDateTime
 
 if TYPE_CHECKING:
     from tangible.models.collection import Collection
@@ -31,10 +31,10 @@ class MaintenanceTask(ULIDPrimaryKey, TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     interval_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        UtcDateTime, nullable=True
     )
     next_due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
 
     item: Mapped[Item] = relationship()
@@ -55,7 +55,7 @@ class MaintenanceCompletion(ULIDPrimaryKey, Base):
         index=True,
     )
     completed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, index=True
+        UtcDateTime, nullable=False, index=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
@@ -91,10 +91,10 @@ class Chore(ULIDPrimaryKey, TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     interval_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        UtcDateTime, nullable=True
     )
     next_due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
 
     collection: Mapped[Collection | None] = relationship()
@@ -116,7 +116,7 @@ class ChoreCompletion(ULIDPrimaryKey, Base):
         index=True,
     )
     completed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, index=True
+        UtcDateTime, nullable=False, index=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
@@ -149,10 +149,10 @@ class StandaloneTask(ULIDPrimaryKey, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
+        UtcDateTime, nullable=True, index=True
     )
     completed_by_user_id: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

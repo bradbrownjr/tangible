@@ -4,6 +4,7 @@
     import { me } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
     import Icon from './Icon.svelte';
+    import { parseDate } from '#lib/dates.ts';
 
     interface DueAlert {
         id: string;
@@ -62,7 +63,7 @@
     }
 
     function formatDue(iso: string) {
-        return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        return parseDate(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     }
 </script>
 

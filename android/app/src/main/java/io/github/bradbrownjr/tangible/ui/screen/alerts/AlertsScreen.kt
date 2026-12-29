@@ -38,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
+import io.github.bradbrownjr.tangible.data.localDateLabel
 import io.github.bradbrownjr.tangible.data.remote.DueAlertDto
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -247,8 +248,8 @@ private fun AlertCard(alert: DueAlertDto) {
             }
             if (!alert.due_at.isNullOrBlank()) {
                 Text(
-                    text = if (isOverdue) stringResource(R.string.alert_overdue, alert.due_at!!.take(10))
-                           else stringResource(R.string.alert_due, alert.due_at!!.take(10)),
+                    text = if (isOverdue) stringResource(R.string.alert_overdue, localDateLabel(alert.due_at!!))
+                           else stringResource(R.string.alert_due, localDateLabel(alert.due_at!!)),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isOverdue) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -19,6 +19,7 @@ import dagger.assisted.AssistedInject
 import io.github.bradbrownjr.tangible.MainActivity
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
+import io.github.bradbrownjr.tangible.data.isPast
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import java.util.concurrent.TimeUnit
 
@@ -56,10 +57,10 @@ class MaintenanceAlertWorker @AssistedInject constructor(
             if (alerts.isEmpty()) return Result.success()
 
             val overdue = alerts.filter { a ->
-                a.due_at != null && a.due_at < nowIso()
+                a.due_at != null && isPast(a.due_at)
             }
             val upcoming = alerts.filter { a ->
-                a.due_at == null || a.due_at >= nowIso()
+                a.due_at == null || !isPast(a.due_at)
             }
 
             // Build a concise summary line.
@@ -78,11 +79,6 @@ class MaintenanceAlertWorker @AssistedInject constructor(
             // Network failures — retry with backoff rather than crashing.
             Result.retry()
         }
-    }
-
-    private fun nowIso(): String {
-        val now = java.time.Instant.now()
-        return now.toString() // e.g. "2026-05-02T12:00:00Z"
     }
 
     companion object {
