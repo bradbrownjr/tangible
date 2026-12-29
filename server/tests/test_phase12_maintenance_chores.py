@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 
 def _register(client, username, password="hunter22-secure"):
     r = client.post(
@@ -96,7 +98,16 @@ def test_chore_lifecycle(client) -> None:
     assert r.status_code == 200
     assert r.json()["notes"] == "Use ladder"
 
-    # Complete with metadata
+    # Not due for 180 days, so it cannot be completed yet
+    r = client.post(f"/api/chores/{cid2}/complete")
+    assert r.status_code == 409
+    assert "Not due until" in r.json()["detail"]
+    assert client.get(f"/api/chores/{cid2}/history").json() == []
+
+    # Once it is due, complete with metadata
+    overdue = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    r = client.patch(f"/api/chores/{cid2}", json={"next_due_at": overdue})
+    assert r.status_code == 200
     r = client.post(
         f"/api/chores/{cid2}/complete",
         json={"notes": "Done, replaced section A", "cost": "35.00", "currency": "USD"},

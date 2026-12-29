@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session as DBSession
 from tangible.auth.deps import AuthContext, collection_role, require_user
 from tangible.db import get_session
 from tangible.models import Chore, ChoreCompletion, Collection, Item
+from tangible.models.base import as_utc
 from tangible.schemas import (
     ChoreCompletePayload,
     ChoreCompletionRead,
@@ -191,10 +192,11 @@ def complete_chore(
             detail="Chore already completed",
         )
     # Recurring chore not yet due
-    if chore.next_due_at is not None and chore.next_due_at > now:
+    next_due_at = as_utc(chore.next_due_at)
+    if next_due_at is not None and next_due_at > now:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Not due until {chore.next_due_at.date().isoformat()}",
+            detail=f"Not due until {next_due_at.date().isoformat()}",
         )
     p = payload or ChoreCompletePayload()
     completion = ChoreCompletion(
