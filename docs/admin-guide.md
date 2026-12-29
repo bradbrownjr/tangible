@@ -487,9 +487,9 @@ If a migration goes badly:
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /healthz` | Liveness/readiness probe. Used by the container HEALTHCHECK. |
-| `GET /readyz` | Same, with a database round-trip. |
-| `GET /version` | `{"version": "X.Y.Z", "git_sha": "..."}`. |
+| `GET /api/healthz` | Liveness/readiness probe. Used by the container HEALTHCHECK. |
+| `GET /api/readyz` | Same, with a database round-trip. |
+| `GET /api/version` | `{"version": "X.Y.Z", "git_sha": "..."}`. |
 | `GET /metrics` | Prometheus metrics: `tangible_http_requests_total`, latency histograms, sync queue depth. |
 
 Logs use [structlog](https://www.structlog.org). For machine-parseable
@@ -554,6 +554,19 @@ curl -X POST https://tangible.example.com/mcp \
 The endpoint uses the same rate limits as the standard API
 (`TANGIBLE_RATE_LIMIT_API`). The path `/mcp` can be blocked at the reverse-
 proxy layer if you do not want AI access.
+
+## Retro interfaces (LAN only)
+
+The retro web (HTTP 1.0), Telnet and Gopher servers are for old computers on
+your own network. They send passwords and data unencrypted and do not ask for a
+two-factor code, so keep their ports off the internet: do not forward them on
+your router or publish them through a reverse proxy. Accounts that use two-factor
+sign-in can use them with just their password.
+
+They are off by default. `docker-compose.unraid.yml` turns them on, because there
+the container has its own LAN address. Set `TANGIBLE_RETRO_HTTP_ENABLED`,
+`TANGIBLE_TELNET_ENABLED` and `TANGIBLE_RETRO_GOPHER_ENABLED` to `"false"` to
+turn them off.
 
 ## Rate limiting
 

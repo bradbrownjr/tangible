@@ -138,7 +138,8 @@ This is the bar that protects shipped features:
 - After each major feature or bug fix, commit and push once local validation passes (`git add -A && git commit && git push`).
 - The user does not currently use the `Co-authored-by: Copilot` trailer.
   Don't add it unless asked.
-- Do not publish a new Docker image, tag a release, or publish an APK/GitHub Release artifact until the user explicitly says they are ready.
+- The user has given standing approval for changelog wording and releases while
+  Tangible is not public facing yet (2026-12-29). Ask again once it is.
 
 ### Release procedure
 
@@ -233,7 +234,7 @@ tangible/
 │   │   ├── cli.py
 │   │   └── main.py
 │   ├── alembic/         # Migrations (shipped to /opt/tangible/share/tangible/alembic in image)
-│   └── tests/           # pytest, currently 42 passing
+│   └── tests/           # pytest
 ├── web/                 # SvelteKit 3 / Svelte 5 runes / adapter-static
 │   └── src/{lib,routes,app.html}
 ├── android/             # AGP 8.7.2, Kotlin 2.0.21, Hilt, Room, Compose
@@ -254,10 +255,12 @@ tangible/
 
 ## CI Gates (must stay green)
 
-- **CI / Server (lint + tests)** — `uv run ruff check .` clean, `uv run pytest -q` 42/42.
+`ci.yml` runs on every push and pull request.
+
+- **CI / Server (lint + tests)** — `uv run ruff check .` clean, `uv run pytest -q` all passing.
 - **CI / Web (check + build)** — `npm run check` 0 errors, `npm run build` succeeds.
 - **CI / Dependency audit** — `pip-audit` + `npm audit` (soft-fail today; tighten later).
-- **CI / Docker build (smoke)** — image builds and `/healthz` answers within timeout.
+- **CI / Docker build (smoke)** — image builds and `/api/healthz` answers within timeout.
 - **Android / Lint, test, build APK** — `:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug`.
 - **Release Docker image** — multi-arch push to `ghcr.io/bradbrownjr/tangible`.
 - **Release** — auto-publish GitHub Release on `v*.*.*` tag.
@@ -330,11 +333,28 @@ every cell unless it is `Markup`; build links with `link()`.
 
 ### Loopback hosts must always be in `allowed_hosts`
 
-The container `HEALTHCHECK` curls `http://127.0.0.1:8000/healthz`. If
+The container `HEALTHCHECK` curls `http://127.0.0.1:8000/api/healthz`. If
 `TrustedHostMiddleware` rejects loopback names, the container never goes
 healthy and CI's docker smoke test fails with a stream of HTTP 400s.
 `config.Settings.model_post_init` injects `localhost`, `127.0.0.1`, `::1`
 into `allowed_hosts` automatically; do not remove that block.
+
+### Dates are UTC everywhere, and midnight UTC means "no time"
+
+SQLite and MySQL store no time zone. Declare every date column as `UtcDateTime`
+(`models/base.py`), never `DateTime(timezone=True)`, so the API always sends a
+zone and an offset sent by a client is converted instead of dropped.
+
+A date without a time (use-by, chore due date) is stored as midnight UTC and must
+not be converted to local time, or it moves to the day before. In clients, read
+and write dates only through `web/src/lib/dates.ts` and Android `data/Dates.kt`,
+not `new Date(iso)`, `toISOString().slice(...)` or `take(10)`.
+
+### Retro servers are LAN only and skip two-factor on purpose
+
+The retro HTTP, Telnet and Gopher servers accept accounts that use two-factor
+sign-in with just a password. Do not block those accounts: two-factor is for the
+public HTTPS site and the Android API.
 
 ### KSP2 AA worker is broken on our toolchain
 

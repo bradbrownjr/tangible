@@ -105,8 +105,8 @@ The container runs `alembic upgrade head` on startup unless
 
 ## Health & observability
 
-- `GET /healthz` — liveness/readiness probe (used by container HEALTHCHECK)
-- `GET /version` — build metadata
+- `GET /api/healthz` — liveness/readiness probe (used by container HEALTHCHECK)
+- `GET /api/version` — build metadata
 - Logs use structlog; set `TANGIBLE_LOG_FORMAT=json` for machine-readable output.
 
 ## Troubleshooting

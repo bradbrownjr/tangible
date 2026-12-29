@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  push:
+    branches: ["**"]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -149,14 +152,14 @@ jobs:
           tags: tangible:ci
           cache-from: type=gha
           cache-to: type=gha,mode=min
-      - name: Run image and probe /healthz
+      - name: Run image and probe the API
         run: |
           docker run -d --name tangible-ci -p 8000:8000 \
             -e TANGIBLE_ADMIN_USERNAME=admin \
             -e TANGIBLE_ADMIN_PASSWORD=changeme-dev-only \
             tangible:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8000/healthz; then
+            if curl -fsS http://127.0.0.1:8000/api/healthz | grep '"status"'; then
               echo "OK"; exit 0
             fi
             sleep 2

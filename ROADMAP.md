@@ -1749,7 +1749,7 @@ should be escalated, not pushed through.
 
 ---
 
-## Phase 20: Restore the safety net (proposed, do before anything else)
+## Phase 20: Restore the safety net (in progress, do before anything else)
 
 A July 2026 audit found the quality gates are not actually running.
 Commit `0792904` (2026-05-01, "Disable automatic CI workflow triggers")
@@ -1760,31 +1760,32 @@ in live server code, a shipped `NameError`, dead modules, and a silent
 data-loss bug in the Android mutation queue. Everything else in this
 roadmap is unsafe to build until the net is back.
 
-- **Re-enable CI on push and PR** `[haiku]` : restore `push`/`pull_request`
+- **Re-enable CI on push and PR** ✅ `[haiku]` : restore `push`/`pull_request`
   triggers in `.github/workflows/ci.yml` (keep the concurrency group).
   Expect the first run to be red; that is the point.
-- **Fix the retro HTTP `NameError`** `[sonnet]` : `retro/http.py:875` uses
+- **Fix the retro HTTP `NameError`** ✅ `[sonnet]` : `retro/http.py:875` uses
   `_e(...)` which is defined in `retro/html_gen.py` but never imported, so
   rendering a wish list containing any item with a `wish_url` crashes.
   Add the import and a regression test that renders that page.
-- **Fix the offline-chore data-loss bug** `[sonnet]` : a standalone chore
+- **Fix the offline-chore data-loss bug** ✅ `[sonnet]` : a standalone chore
   created offline is queued with `collection_id = null`, but
   `MutationDrainerWorker.kt:65-80` only ever calls
   `api.createChore(collectionId, ...)`, so the drained request 404s and the
   chore is silently dropped (`MutationDrainerWorker.kt:91-93`). Branch to
   `createStandaloneChore` when `collection_id` is null.
-- **Delete dead code** `[haiku]` : `retro/telnet_legacy.py` (1,718 lines,
+- **Delete dead code** (the two retro files are gone; the three unused
+  schemas remain) `[haiku]` : `retro/telnet_legacy.py` (1,718 lines,
   zero imports anywhere; superseded by `retro/telnet.py` + `retro/session.py`
   + `retro/workflows/`) and `retro/terminal.py` (referenced only by the
   legacy file). Also unused schemas `MembershipRead`
   (`schemas/collection.py:47`), `OIDCProviderInfo` (`schemas/auth.py:88`),
   `UserUpdate` (`schemas/user.py:21`). Follow the Regression Check Policy
   in AGENTS.md: written justification in the commit body.
-- **Ruff cleanup to zero** `[haiku]` : `ruff check . --fix` then resolve the
+- **Ruff cleanup to zero** ✅ `[haiku]` : `ruff check . --fix` then resolve the
   remainder by hand (unused imports in `retro/workflows/*`, `retro/session.py`,
   `api/tasks.py`, `models/retro_security.py`; unused locals in
   `retro/http.py:517` and `retro/telnet_transport.py:115`).
-- **Get the server test suite green locally and in CI** `[sonnet]` : run
+- **Get the server test suite green locally and in CI** ✅ `[sonnet]` : run
   `uv run pytest -q`, fix failures, and only then tag the next release.
 - **True up AGENTS.md** `[haiku]` : the "CI Gates (must stay green)" section
   describes gates that have not run since May. Update it to match whatever
