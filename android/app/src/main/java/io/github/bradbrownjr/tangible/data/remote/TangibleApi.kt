@@ -139,6 +139,7 @@ interface TangibleApi {
     @POST("lists/{id}/purchase")
     suspend fun purchaseShoppingItem(
         @Path("id") id: String,
+        @Body body: PurchaseRequest,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     )
 
@@ -269,13 +270,17 @@ interface TangibleApi {
     suspend fun createChore(
         @Path("collectionId") collectionId: String,
         @Body body: ChoreCreateDto,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): ChoreDto
 
     @GET("chores")
     suspend fun listStandaloneChores(): List<ChoreDto>
 
     @POST("chores")
-    suspend fun createStandaloneChore(@Body body: ChoreCreateDto): ChoreDto
+    suspend fun createStandaloneChore(
+        @Body body: ChoreCreateDto,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
+    ): ChoreDto
 
     @POST("chores/{choreId}/complete")
     suspend fun completeChore(

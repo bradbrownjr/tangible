@@ -216,7 +216,7 @@ interface ShoppingFeedItemDao {
 data class PendingMutationEntity(
     /** UUID — also used as the Idempotency-Key header sent to the server. */
     @PrimaryKey val id: String,
-    /** One of: PURCHASE_SHOPPING_ITEM, RESTOCK_DEPLETED_ITEM. */
+    /** One of: PURCHASE_SHOPPING_ITEM, RESTOCK_DEPLETED_ITEM, CREATE_CHORE. */
     val type: String,
     /** JSON-encoded mutation arguments. */
     @ColumnInfo(name = "payload_json") val payloadJson: String,

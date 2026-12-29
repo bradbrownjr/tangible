@@ -224,3 +224,66 @@ def test_quick_chore(client) -> None:
         f"/api/items/{iid}/quick-chore",
         json={"chore_name": "Honda Generator — run log"},
     ).status_code == 403
+
+
+def test_chore_create_replay_does_not_duplicate(client) -> None:
+    """The Android offline queue sends the same key again when it got no answer."""
+    cid = _setup(client, "replayer")
+    for url in ("/api/chores", f"/api/collections/{cid}/chores"):
+        headers = {"Idempotency-Key": f"key-{url}"}
+        first = client.post(url, json={"name": "Clean gutters"}, headers=headers)
+        again = client.post(url, json={"name": "Clean gutters"}, headers=headers)
+        assert first.status_code == again.status_code == 201, again.text
+        assert first.json()["id"] == again.json()["id"]
+        assert len(client.get(url).json()) == 1
+
+        # Without a key, two chores with the same name are still allowed.
+        client.post(url, json={"name": "Clean gutters"})
+        client.post(url, json={"name": "Clean gutters"})
+        assert len(client.get(url).json()) == 3
+
+    # One key cannot stand for chores in two different places.
+    r = client.post(
+        "/api/chores",
+        json={"name": "Other"},
+        headers={"Idempotency-Key": f"key-/api/collections/{cid}/chores"},
+    )
+    assert r.status_code == 409
+
+
+def test_chore_replay_key_does_not_expose_another_users_chore(client) -> None:
+    _setup(client, "first")
+    headers = {"Idempotency-Key": "shared"}
+    client.post("/api/chores", json={"name": "Private"}, headers=headers)
+    client.cookies.clear()
+    _register(client, "second")
+    _login(client, "second")
+    r = client.post("/api/chores", json={"name": "Mine"}, headers=headers)
+    assert r.status_code == 403
+    assert "Private" not in r.text
+
+
+def test_idempotency_migration_upgrades_an_existing_database(tmp_path) -> None:
+    """0005 adds the column to a database from 0004 and keeps its chores."""
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
+
+    from tangible.bootstrap import _find_alembic_dir
+
+    script = ScriptDirectory(str(_find_alembic_dir()))
+    module = script.get_revision("0005_chore_idempotency_key").module
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE chores (id VARCHAR(26) PRIMARY KEY, name VARCHAR(128))"))
+        conn.execute(sa.text("INSERT INTO chores VALUES ('1', 'Old chore')"))
+        with Operations.context(MigrationContext.configure(conn)):
+            module.upgrade()
+            module.upgrade()  # a second run must be harmless
+        rows = conn.execute(sa.text("SELECT name, idempotency_key FROM chores")).all()
+        indexes = sa.inspect(conn).get_indexes("chores")
+    assert rows == [("Old chore", None)]
+    assert [(i["name"], bool(i["unique"])) for i in indexes] == [
+        ("ix_chores_idempotency_key", True)
+    ]

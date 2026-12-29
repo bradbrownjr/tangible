@@ -4,6 +4,13 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Android: purchases, restocks and new chores made while the server can't be
+  reached are now kept and sent again until they go through. Before, an error
+  from the server or being signed out could lose them.
+- Android: a purchase or restock sent later keeps the date you made it.
+- Android: retrying a new chore no longer adds it twice.
+
 ## [0.25.94] — 2026-12-29
 
 ### Security

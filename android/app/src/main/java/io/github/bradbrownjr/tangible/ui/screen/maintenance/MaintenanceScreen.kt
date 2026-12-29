@@ -82,9 +82,9 @@ import io.github.bradbrownjr.tangible.data.remote.CreateTaskBody
 import io.github.bradbrownjr.tangible.data.remote.ScoreboardEntryDto
 import io.github.bradbrownjr.tangible.data.remote.StandaloneTaskDto
 import io.github.bradbrownjr.tangible.data.remote.TaskUpdateDto
-import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
-import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.sync.MutationQueue
+import io.github.bradbrownjr.tangible.data.sync.PendingPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,7 +92,6 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
-import org.json.JSONObject
 
 enum class TaskTab { CHORES, MY_TASKS, SCOREBOARD }
 
@@ -118,7 +117,7 @@ data class MaintenanceUi(
 @HiltViewModel
 class MaintenanceViewModel @Inject constructor(
     private val api: TangibleApi,
-    private val mutationDao: PendingMutationDao,
+    private val mutations: MutationQueue,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MaintenanceUi())
     val state: StateFlow<MaintenanceUi> = _state.asStateFlow()
@@ -260,12 +259,13 @@ class MaintenanceViewModel @Inject constructor(
 
     fun createChore(collectionId: String?, name: String, notes: String?, intervalDays: Int?) {
         viewModelScope.launch {
+            val key = UUID.randomUUID().toString()
             try {
                 val dto = ChoreCreateDto(name, notes, intervalDays)
                 if (collectionId.isNullOrBlank()) {
-                    api.createStandaloneChore(dto)
+                    api.createStandaloneChore(dto, key)
                 } else {
-                    api.createChore(collectionId, dto)
+                    api.createChore(collectionId, dto, key)
                 }
                 _state.value = _state.value.copy(choresError = null)
                 if (collectionId.isNullOrBlank()) {
@@ -273,18 +273,15 @@ class MaintenanceViewModel @Inject constructor(
                     loadChores()
                 }
             } catch (e: IOException) {
-                val payload = JSONObject().apply {
-                    if (!collectionId.isNullOrBlank()) put("collection_id", collectionId) else put("collection_id", JSONObject.NULL)
-                    put("name", name)
-                    if (notes != null) put("notes", notes) else put("notes", JSONObject.NULL)
-                    if (intervalDays != null) put("interval_days", intervalDays) else put("interval_days", JSONObject.NULL)
-                }
-                mutationDao.insert(
-                    PendingMutationEntity(
-                        id = UUID.randomUUID().toString(),
-                        type = "CREATE_CHORE",
-                        payloadJson = payload.toString(),
-                    )
+                mutations.add(
+                    key,
+                    "CREATE_CHORE",
+                    PendingPayload(
+                        collection_id = collectionId?.takeIf { it.isNotBlank() },
+                        name = name,
+                        notes = notes?.takeIf { it.isNotBlank() },
+                        interval_days = intervalDays,
+                    ),
                 )
                 _state.value = _state.value.copy(choresError = "No connection — chore will sync when online")
             } catch (e: Throwable) {

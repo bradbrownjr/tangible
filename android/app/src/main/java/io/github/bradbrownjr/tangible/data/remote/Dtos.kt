@@ -256,6 +256,9 @@ data class ItemBulkDeleteResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class PurchaseRequest(val purchased_at: String? = null)
+
+@JsonClass(generateAdapter = true)
 data class RestockRequest(
     val label: String? = null,
     val notes: String? = null,

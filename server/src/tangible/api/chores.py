@@ -6,7 +6,7 @@ import csv
 import io
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session as DBSession
 
@@ -55,6 +55,23 @@ def _compute_next_due(chore: Chore) -> None:
     chore.next_due_at = base + timedelta(days=chore.interval_days)
 
 
+def _find_replay(
+    db: DBSession, auth: AuthContext, idempotency_key: str | None, collection_id: str | None
+) -> Chore | None:
+    """Return the chore an earlier attempt with the same key already created."""
+    if not idempotency_key:
+        return None
+    chore = db.scalar(select(Chore).where(Chore.idempotency_key == idempotency_key))
+    if chore is None:
+        return None
+    _check_chore_auth(db, auth, chore, _EDITOR_ROLES)
+    if chore.collection_id != collection_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Idempotency-Key already used"
+        )
+    return chore
+
+
 @router.get("/chores", response_model=list[ChoreRead])
 def list_standalone_chores(
     db: DBSession = Depends(get_session),
@@ -76,11 +93,17 @@ def list_standalone_chores(
 @router.post("/chores", response_model=ChoreRead, status_code=status.HTTP_201_CREATED)
 def create_standalone_chore(
     payload: ChoreCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     db: DBSession = Depends(get_session),
     auth: AuthContext = Depends(require_user),
 ) -> ChoreRead:
     """Create a standalone chore not tied to any collection."""
-    chore = Chore(owner_user_id=auth.user.id, **payload.model_dump())
+    existing = _find_replay(db, auth, idempotency_key, None)
+    if existing is not None:
+        return ChoreRead.model_validate(existing)
+    chore = Chore(
+        owner_user_id=auth.user.id, idempotency_key=idempotency_key, **payload.model_dump()
+    )
     _compute_next_due(chore)
     db.add(chore)
     db.commit()
@@ -114,13 +137,19 @@ def list_chores(
 def create_chore(
     collection_id: str,
     payload: ChoreCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     db: DBSession = Depends(get_session),
     auth: AuthContext = Depends(require_user),
 ) -> ChoreRead:
     _require_role(db, auth, collection_id, _EDITOR_ROLES)
     if db.get(Collection, collection_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
-    chore = Chore(collection_id=collection_id, **payload.model_dump())
+    existing = _find_replay(db, auth, idempotency_key, collection_id)
+    if existing is not None:
+        return ChoreRead.model_validate(existing)
+    chore = Chore(
+        collection_id=collection_id, idempotency_key=idempotency_key, **payload.model_dump()
+    )
     _compute_next_due(chore)
     db.add(chore)
     db.commit()

@@ -51,13 +51,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
-import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
-import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
 import io.github.bradbrownjr.tangible.data.localDateLabel
 import io.github.bradbrownjr.tangible.data.remote.ChoreCompletePayloadDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreDto
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.sync.MutationQueue
+import io.github.bradbrownjr.tangible.data.sync.PendingPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,7 +65,6 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
-import org.json.JSONObject
 
 // ---------------------------------------------------------------------------
 // State
@@ -86,7 +85,7 @@ data class ChoresUi(
 @HiltViewModel
 class ChoresViewModel @Inject constructor(
     private val api: TangibleApi,
-    private val mutationDao: PendingMutationDao,
+    private val mutations: MutationQueue,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -123,6 +122,7 @@ class ChoresViewModel @Inject constructor(
         onDone: () -> Unit,
     ) {
         viewModelScope.launch {
+            val key = UUID.randomUUID().toString()
             try {
                 val chore = api.createChore(
                     collectionId,
@@ -132,6 +132,7 @@ class ChoresViewModel @Inject constructor(
                         interval_days = intervalDays,
                         next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
                     ),
+                    key,
                 )
                 _state.value = _state.value.copy(
                     chores = (_state.value.chores + chore).sortedWith(
@@ -140,19 +141,16 @@ class ChoresViewModel @Inject constructor(
                 )
                 onDone()
             } catch (e: IOException) {
-                val payload = JSONObject().apply {
-                    put("collection_id", collectionId)
-                    put("name", name)
-                    if (notes != null) put("notes", notes) else put("notes", JSONObject.NULL)
-                    if (intervalDays != null) put("interval_days", intervalDays) else put("interval_days", JSONObject.NULL)
-                    if (nextDueAt != null) put("next_due_at", nextDueAt) else put("next_due_at", JSONObject.NULL)
-                }
-                mutationDao.insert(
-                    PendingMutationEntity(
-                        id = UUID.randomUUID().toString(),
-                        type = "CREATE_CHORE",
-                        payloadJson = payload.toString(),
-                    )
+                mutations.add(
+                    key,
+                    "CREATE_CHORE",
+                    PendingPayload(
+                        collection_id = collectionId,
+                        name = name,
+                        notes = notes?.takeIf { it.isNotBlank() },
+                        interval_days = intervalDays,
+                        next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
+                    ),
                 )
                 _state.value = _state.value.copy(error = "No connection — chore will sync when online")
                 onDone()

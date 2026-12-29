@@ -97,6 +97,12 @@ class Chore(ULIDPrimaryKey, TimestampMixin, Base):
         UtcDateTime, nullable=True, index=True
     )
 
+    # Opaque key supplied by the client (the Android offline queue) so a retry
+    # after a lost response does not create the chore twice.
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
+
     collection: Mapped[Collection | None] = relationship()
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_user_id])
     completions: Mapped[list[ChoreCompletion]] = relationship(

@@ -331,6 +331,17 @@ The retro HTTP and telnet servers read the database directly, so nothing in
 call `can_view` or `can_edit` from `retro/access.py`. `table_row()` escapes
 every cell unless it is `Markup`; build links with `link()`.
 
+### Queued Android changes must survive anything but a real refusal
+
+`MutationDrainer` drops a queued change only when the server accepted it, or
+answered 4xx with a JSON `detail` (Tangible's own refusal). Server errors,
+timeouts, 401 and a reverse proxy's error page all keep it. Add new offline
+changes through `MutationQueue.add()`, reuse the failed attempt's
+`Idempotency-Key`, and make sure the endpoint handles a repeat of that key.
+
+`DatabaseModule` uses `fallbackToDestructiveMigration()`, so raising the Room
+version without a migration deletes everything still waiting in the queue.
+
 ### Loopback hosts must always be in `allowed_hosts`
 
 The container `HEALTHCHECK` curls `http://127.0.0.1:8000/api/healthz`. If
@@ -610,7 +621,7 @@ the affected file column is preserved.**
 | Android pull-to-refresh | `android/.../ui/screen/collection/CollectionDetailScreen.kt` | `PullToRefreshBox`, `pullRefresh()`, `DetailUi.refreshing` |
 | Android barcode scanner | `android/.../ui/screen/scan/ScannerScreen.kt` | CameraX + ML Kit `BarcodeScanning` |
 | Android Room cache (offline reads) | `android/.../data/local/{TangibleDatabase,Mappers}.kt`, `di/DatabaseModule.kt`, `data/repo/Repositories.kt` | `CollectionEntity`, `ItemEntity`, `observe()`, `deleteMissing` |
-| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v9), `Idempotency-Key` header, `MutationDrainerWorker` (OneTimeWork KEEP CONNECTED), offline banner in `ShoppingListUi.isOnline`; server: `item_lots.idempotency_key` (migration 0008) |
+| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v9), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), offline banner in `ShoppingListUi.isOnline`; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005) |
 | Android sync worker (15-min refresh) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `UNIQUE_NAME`, `KEEP` policy |
 | Docker image (multi-arch, non-root) | `Dockerfile`, `docker/entrypoint.sh` | `PUID/PGID/UMASK`, `tini`, `gosu`, `TANGIBLE_ALEMBIC_DIR` |
 | Retro interfaces (HTTP, telnet, gopher; off by default) | `server/src/tangible/retro/`, `server/tests/test_retro.py` | `can_view`, `can_edit`, `is_banned`, `record_attempt`, `TelnetSession`, `workflows/` |

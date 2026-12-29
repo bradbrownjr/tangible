@@ -7,14 +7,15 @@ import io.github.bradbrownjr.tangible.data.local.CategoryDao
 import io.github.bradbrownjr.tangible.data.local.CollectionDao
 import io.github.bradbrownjr.tangible.data.local.ItemDao
 import io.github.bradbrownjr.tangible.data.local.LocationDao
-import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
-import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.local.flattenToEntities
 import io.github.bradbrownjr.tangible.data.local.toDto
 import io.github.bradbrownjr.tangible.data.local.toEntity
 import io.github.bradbrownjr.tangible.data.local.toTreeDtos
 import io.github.bradbrownjr.tangible.data.remote.CategoryDto
+import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
+import io.github.bradbrownjr.tangible.data.sync.MutationQueue
+import io.github.bradbrownjr.tangible.data.sync.PendingPayload
 import io.github.bradbrownjr.tangible.data.remote.ContactDto
 import io.github.bradbrownjr.tangible.data.remote.CollectionCreate
 import io.github.bradbrownjr.tangible.data.remote.CollectionDto
@@ -47,7 +48,6 @@ import io.github.bradbrownjr.tangible.data.remote.ShoppingAislePatch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -406,7 +406,7 @@ class BundleRepository @Inject constructor(
 class ShoppingRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: ShoppingFeedItemDao,
-    private val mutationDao: PendingMutationDao,
+    private val mutations: MutationQueue,
 ) {
     /**
      * Fetch the shopping feed for [listType]. On success, writes results to
@@ -458,15 +458,13 @@ class ShoppingRepository @Inject constructor(
     suspend fun purchaseItem(id: String) {
         val key = UUID.randomUUID().toString()
         try {
-            api.purchaseShoppingItem(id, idempotencyKey = key)
-        } catch (e: IOException) {
-            mutationDao.insert(
-                PendingMutationEntity(
-                    id = key,
-                    type = "PURCHASE_SHOPPING_ITEM",
-                    payloadJson = JSONObject().put("entry_id", id).toString(),
-                )
+            api.purchaseShoppingItem(
+                id,
+                PurchaseRequest(purchased_at = java.time.OffsetDateTime.now().toString()),
+                idempotencyKey = key,
             )
+        } catch (e: IOException) {
+            mutations.add(key, "PURCHASE_SHOPPING_ITEM", PendingPayload(entry_id = id))
         }
     }
 
@@ -493,15 +491,10 @@ class ShoppingRepository @Inject constructor(
                 idempotencyKey = key,
             )
         } catch (e: IOException) {
-            mutationDao.insert(
-                PendingMutationEntity(
-                    id = key,
-                    type = "RESTOCK_DEPLETED_ITEM",
-                    payloadJson = JSONObject()
-                        .put("item_id", itemId)
-                        .put("quantity", quantity)
-                        .toString(),
-                )
+            mutations.add(
+                key,
+                "RESTOCK_DEPLETED_ITEM",
+                PendingPayload(item_id = itemId, quantity = quantity),
             )
         }
     }

@@ -216,10 +216,21 @@ The About screen (hamburger menu → About) shows:
 ## Offline behaviour
 
 The app caches collections and items in an on-device Room database. You can
-browse your collection offline; changes made offline (adding items, edits)
-are not queued — they require a live connection to the server. A background
-**sync worker** refreshes the cache every 15 minutes when the device is
-online.
+browse your collection offline. A background **sync worker** refreshes the
+cache every 15 minutes when the device is online.
+
+Three kinds of change are saved on the phone when the server can't be reached:
+
+- marking a shopping list entry purchased
+- restocking a depleted item from the shopping list
+- adding a chore
+
+The app sends them when the connection returns and keeps trying if the server
+is down. If you are signed out first, they wait until the same account signs in
+again. A change is dropped only if Tangible refuses it, for example because
+the entry was deleted.
+
+Everything else, such as adding or editing items, needs a live connection.
 
 ---
 

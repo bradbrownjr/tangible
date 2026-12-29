@@ -1773,8 +1773,7 @@ roadmap is unsafe to build until the net is back.
   `api.createChore(collectionId, ...)`, so the drained request 404s and the
   chore is silently dropped (`MutationDrainerWorker.kt:91-93`). Branch to
   `createStandaloneChore` when `collection_id` is null.
-- **Delete dead code** (the two retro files are gone; the three unused
-  schemas remain) `[haiku]` : `retro/telnet_legacy.py` (1,718 lines,
+- **Delete dead code** ✅ `[haiku]` : `retro/telnet_legacy.py` (1,718 lines,
   zero imports anywhere; superseded by `retro/telnet.py` + `retro/session.py`
   + `retro/workflows/`) and `retro/terminal.py` (referenced only by the
   legacy file). Also unused schemas `MembershipRead`
@@ -1787,7 +1786,7 @@ roadmap is unsafe to build until the net is back.
   `retro/http.py:517` and `retro/telnet_transport.py:115`).
 - **Get the server test suite green locally and in CI** ✅ `[sonnet]` : run
   `uv run pytest -q`, fix failures, and only then tag the next release.
-- **True up AGENTS.md** `[haiku]` : the "CI Gates (must stay green)" section
+- **True up AGENTS.md** ✅ `[haiku]` : the "CI Gates (must stay green)" section
   describes gates that have not run since May. Update it to match whatever
   Phase 20 restores, including the retro interfaces (telnet/gopher/http)
   which currently have no CI coverage at all.

@@ -342,9 +342,10 @@ The Android app is offline-first:
 6. **Pull to refresh** — swipe down on any collection's item list to
    immediately fetch the latest items from the server, without waiting
    for the background worker.
-7. A **sync worker** runs every 15 minutes (and immediately when you
-   open the app) to push your local edits and pull server changes
-   through the CRDT sync engine.
+7. A **sync worker** runs every 15 minutes to fetch changes from the
+   server. Purchases, restocks and new chores made without a connection
+   are saved and sent later. Other edits need a connection; see the
+   [Android guide](android-user-guide.md#offline-behaviour).
 
 If you previously enrolled the device against a different server,
 sign out from **Settings → Account** and re-enroll.

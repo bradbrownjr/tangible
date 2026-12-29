@@ -1,12 +1,15 @@
 package io.github.bradbrownjr.tangible.data.repo
 
+import android.content.Context
 import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
 import io.github.bradbrownjr.tangible.data.auth.normalizedBaseUrl
 import io.github.bradbrownjr.tangible.data.remote.LoginRequest
+import io.github.bradbrownjr.tangible.data.sync.MutationDrainerWorker
 import io.github.bradbrownjr.tangible.di.NetworkModule
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +29,7 @@ class AuthRepository @Inject constructor(
     private val session: SessionStore,
     private val moshi: Moshi,
     private val client: OkHttpClient,
+    @ApplicationContext private val context: Context,
 ) {
     suspend fun login(serverUrl: String, username: String, password: String) {
         val base = serverUrl.normalizedBaseUrl()
@@ -41,6 +45,8 @@ class AuthRepository @Inject constructor(
         val token = authedApi.createToken(deviceName)
         val raw = token.token ?: error("Server did not return a token value")
         session.save(base, raw, username)
+        // Send anything that was still queued when this account was signed out.
+        MutationDrainerWorker.enqueue(context)
     }
 
     suspend fun testConnection(serverUrl: String) {
