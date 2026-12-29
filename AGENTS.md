@@ -287,6 +287,22 @@ falls back to the dev repo layout, then to `<sys.prefix>/share/tangible/alembic`
 **If you add new migrations, no Dockerfile change is needed**, but if you
 ever move `alembic/` you must update both copies.
 
+### The Docker image installs from `server/uv.lock`
+
+The Dockerfile runs `uv sync --frozen`, so the image has exactly the versions
+in `uv.lock`. After changing `server/pyproject.toml`, run `uv lock` and commit
+both files. Do not go back to `uv pip install ./server`: it ignores the lock
+and takes the newest release of everything, untested.
+
+`readme` in `server/pyproject.toml` must point inside `server/`. Hatchling
+1.32 and later refuse `../README.md` and the package does not build.
+
+### `0001_initial` builds tables from the current models
+
+A new database already has every current column and table before later
+migrations run. Any migration that adds a column or table must first check
+whether it exists (see `0003` and `0004`), or fresh installs crash.
+
 ### Loopback hosts must always be in `allowed_hosts`
 
 The container `HEALTHCHECK` curls `http://127.0.0.1:8000/healthz`. If

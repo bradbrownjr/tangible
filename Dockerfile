@@ -44,14 +44,14 @@ RUN pip install --no-cache-dir "uv==${UV_VERSION}"
 
 WORKDIR /src
 COPY LICENSE NOTICE README.md CHANGELOG.md ./
-COPY server/pyproject.toml ./server/pyproject.toml
+COPY server/pyproject.toml server/uv.lock server/README.md ./server/
 COPY server/src ./server/src
 COPY server/alembic.ini ./server/alembic.ini
 COPY server/alembic ./server/alembic
 
-# Build wheel + collect runtime dependencies into a venv we can copy across
+# Install the exact versions in uv.lock, so the image matches what was tested
 RUN uv venv --python python${PYTHON_VERSION} /opt/tangible \
-    && uv pip install --python /opt/tangible/bin/python --no-cache ./server \
+    && UV_PROJECT_ENVIRONMENT=/opt/tangible uv sync --project ./server --frozen --no-dev --no-editable --no-cache \
     && mkdir -p /opt/tangible/share/tangible \
     && cp -r /src/server/alembic /opt/tangible/share/tangible/alembic \
     && cp /src/server/alembic.ini /opt/tangible/share/tangible/alembic.ini \
