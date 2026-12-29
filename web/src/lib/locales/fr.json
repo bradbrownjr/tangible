@@ -376,6 +376,7 @@
     "mark_done_button": "Marquer comme fait",
     "edit_button": "Modifier",
     "delete_button": "Supprimer",
+    "snooze_button": "Reporter d'un jour",
     "save_button": "Enregistrer",
     "last_done_label": "Dernière fois :",
     "mark_done_title": "Marquer la tâche comme faite",

@@ -5,6 +5,7 @@
     import { _ } from 'svelte-i18n';
     import { EmptyState } from '#lib/components/index.ts';
     import Icon from '#lib/Icon.svelte';
+    import { showError } from '#lib/toast.ts';
 
     let alerts = $state<DueAlert[]>([]);
     let loading = $state(true);
@@ -275,8 +276,14 @@
             chores = await api.get<Chore[]>('/chores');
             launchConfetti();
         } catch (e) {
-            // silently ignore
+            // The API client shows other errors itself.
+            if (e instanceof ApiError && e.status === 403) showError(e.message);
         }
+    }
+
+    async function completeAlertChore(alert: DueAlert) {
+        await completeChore(alert.id.replace(/^chore-/, ''));
+        await load();
     }
 
     async function deleteChore(id: string) {
@@ -469,7 +476,7 @@
                     <button
                         class="done-btn"
                         title={$_('tasks.mark_done_tooltip')}
-                        onclick={launchConfetti}
+                        onclick={() => completeAlertChore(alert)}
                     >
                         <Icon name="calendar-check" size={16} />
                         <span class="sr-only">{$_('tasks.mark_done_tooltip')}</span>

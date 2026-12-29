@@ -376,6 +376,7 @@
     "mark_done_button": "标记完成",
     "edit_button": "编辑",
     "delete_button": "删除",
+    "snooze_button": "推迟 1 天",
     "save_button": "保存",
     "last_done_label": "上次完成：",
     "mark_done_title": "标记任务完成",

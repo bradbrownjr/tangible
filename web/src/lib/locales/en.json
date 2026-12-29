@@ -421,6 +421,7 @@
     "mark_done_button": "Mark done",
     "edit_button": "Edit",
     "delete_button": "Delete",
+    "snooze_button": "Snooze 1 day",
     "save_button": "Save",
     "last_done_label": "Last done:",
     "mark_done_title": "Mark chore done",

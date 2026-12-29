@@ -190,8 +190,6 @@
 {#if collection}
     {#if error}<p class="error">{error}</p>{/if}
 
-    <h1>{$_('collections.tab_members')}</h1>
-
     <form onsubmit={addMember} class="card" style="margin-bottom: 1.5rem">
         <div class="member-form-row">
             <input bind:value={newIdent} placeholder={$_('members.add_placeholder')} />

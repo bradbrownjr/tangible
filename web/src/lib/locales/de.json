@@ -376,6 +376,7 @@
     "mark_done_button": "Als erledigt markieren",
     "edit_button": "Bearbeiten",
     "delete_button": "Löschen",
+    "snooze_button": "1 Tag verschieben",
     "save_button": "Speichern",
     "last_done_label": "Zuletzt erledigt:",
     "mark_done_title": "Aufgabe als erledigt markieren",
