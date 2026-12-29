@@ -11,9 +11,9 @@
         type ScraperRegistryEntry,
         type TemplateField,
         type TemplateFieldType
-    } from '$lib/api';
-    import { loadCategories } from '$lib/categories';
-    import { Button, ConfirmDialog, Modal } from '$lib/components';
+    } from '#lib/api.ts';
+    import { loadCategories } from '#lib/categories.ts';
+    import { Button, ConfirmDialog, Modal } from '#lib/components/index.ts';
 
     const FIELD_TYPES: TemplateFieldType[] = [
         'text', 'number', 'boolean', 'date', 'url', 'select', 'multi_value', 'relation'

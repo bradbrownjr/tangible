@@ -1,10 +1,10 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { api } from '$lib/api';
-    import { publicConfig, refreshMe } from '$lib/session';
+    import { api } from '#lib/api.ts';
+    import { publicConfig, refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import { Alert, Button, FormField } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { Alert, Button, FormField } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     let username = $state('');
     let password = $state('');

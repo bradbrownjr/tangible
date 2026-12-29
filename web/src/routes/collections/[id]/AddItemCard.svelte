@@ -1,6 +1,6 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
-    import type { ItemTemplate } from '$lib/api';
+    import type { ItemTemplate } from '#lib/api.ts';
 
     interface Props {
         creatorLabel: string | null;

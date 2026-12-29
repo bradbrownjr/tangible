@@ -2,10 +2,10 @@
     import { onMount, tick, untrack } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, type Category, type Collection, type Contact, type Item, type ItemTemplate, type LocationNode, type Tag } from '$lib/api';
-    import { childrenOf, loadCategories, rootCategories } from '$lib/categories';
-    import { Button, ConfirmDialog } from '$lib/components';
-    import { me } from '$lib/session';
+    import { api, type Category, type Collection, type Contact, type Item, type ItemTemplate, type LocationNode, type Tag } from '#lib/api.ts';
+    import { childrenOf, loadCategories, rootCategories } from '#lib/categories.ts';
+    import { Button, ConfirmDialog } from '#lib/components/index.ts';
+    import { me } from '#lib/session.ts';
     import AddItemCard from './AddItemCard.svelte';
     import FilterBar from './FilterBar.svelte';
     import BulkToolbar from './BulkToolbar.svelte';

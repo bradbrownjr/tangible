@@ -1,11 +1,11 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
-    import { api, type SiteSetting } from '$lib/api';
-    import { me } from '$lib/session';
+    import { api, type SiteSetting } from '#lib/api.ts';
+    import { me } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import { Button, Modal } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { Button, Modal } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     const BARCODE_ADAPTER_INFO: Record<string, { label: string; description: string; keyHint?: string }> = {
         openlibrary:   { label: 'Open Library',    description: 'ISBN-10/13 lookup for books. Free, no API key required.' },

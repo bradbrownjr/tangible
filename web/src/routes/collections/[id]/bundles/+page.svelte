@@ -8,9 +8,9 @@
         type Collection,
         type Item,
         type ManualBundle
-    } from '$lib/api';
-    import { Button, ConfirmDialog, Modal } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    } from '#lib/api.ts';
+    import { Button, ConfirmDialog, Modal } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     const ASSET_KIND_ICON: Record<BundleAssetKind, string> = {
         manual:   'book-open',

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { api } from '$lib/api';
-    import { me } from '$lib/session';
+    import { api } from '#lib/api.ts';
+    import { me } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
     import Icon from './Icon.svelte';
 

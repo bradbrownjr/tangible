@@ -1,8 +1,8 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { api } from '$lib/api';
+    import { api } from '#lib/api.ts';
     import { _ } from 'svelte-i18n';
-    import { Button, ConfirmDialog, Modal } from '$lib/components';
+    import { Button, ConfirmDialog, Modal } from '#lib/components/index.ts';
 
     interface Token {
         id: string;
@@ -123,7 +123,7 @@
     }
 
     import { page } from '$app/state';
-    import { me } from '$lib/session';
+    import { me } from '#lib/session.ts';
 
     const enrollRequired = $derived(!!$me?.enrollment_required);
     const enrollParam = $derived(page.url.searchParams.has('enroll'));

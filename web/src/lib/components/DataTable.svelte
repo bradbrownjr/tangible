@@ -4,8 +4,8 @@
 
      Usage:
        <script lang="ts">
-         import DataTable from '$lib/components/DataTable.svelte';
-         import type { Column } from '$lib/components/DataTable.svelte';
+         import DataTable from '#lib/components/DataTable.svelte';
+         import type { Column } from '#lib/components/DataTable.svelte';
 
          type Item = { id: number; name: string; qty: number };
          const cols: Column<Item>[] = [
@@ -18,7 +18,7 @@
 -->
 <script lang="ts" generics="T extends Record<string, unknown>">
     import type { Snippet } from 'svelte';
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
     import type { Column } from './data-table-types.js';
 
     interface Props {

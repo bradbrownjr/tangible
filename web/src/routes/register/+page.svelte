@@ -1,10 +1,10 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { api } from '$lib/api';
-    import { refreshMe } from '$lib/session';
+    import { api } from '#lib/api.ts';
+    import { refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import { locale, LOCALES, setLocale } from '$lib/i18n';
-    import { Alert, Button, FormField } from '$lib/components';
+    import { locale, LOCALES, setLocale } from '#lib/i18n.ts';
+    import { Alert, Button, FormField } from '#lib/components/index.ts';
 
     let username = $state('');
     let displayName = $state('');

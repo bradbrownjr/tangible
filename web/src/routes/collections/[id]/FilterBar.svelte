@@ -1,9 +1,9 @@
 <script lang="ts">
     import { getContext } from 'svelte';
     import { _ } from 'svelte-i18n';
-    import FiltersPanel from '$lib/components/FiltersPanel.svelte';
-    import Icon from '$lib/Icon.svelte';
-    import type { Category, Tag } from '$lib/api';
+    import FiltersPanel from '#lib/components/FiltersPanel.svelte';
+    import Icon from '#lib/Icon.svelte';
+    import type { Category, Tag } from '#lib/api.ts';
 
     /** Context set by collections/[id]/+layout.svelte to connect the toolbar icon to this panel. */
     interface FilterPanelCtx {

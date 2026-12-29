@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { api, type ItemComment } from '$lib/api';
+    import { api, type ItemComment } from '#lib/api.ts';
     import { _ } from 'svelte-i18n';
-    import { ConfirmDialog } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { ConfirmDialog } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     let { itemId, currentUserId, canManage = false }: {
         itemId: string;

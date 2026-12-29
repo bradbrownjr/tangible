@@ -1,9 +1,9 @@
 # Deferred cleanup
 
-## npm overrides for cookie and esbuild
+## npm override for esbuild
 - **What:** the `overrides` block in `web/package.json`.
-- **Why it still exists:** SvelteKit 2.x asks for `cookie ^0.6.0` and svelte-i18n 4.0.1 asks for `esbuild ^0.19.2`. Both ranges have known security flaws (CVE-2024-47764, GHSA-67mh-4wv8-2f99).
-- **Remove when:** the web app is on SvelteKit 3 (cookie), and svelte-i18n ships without esbuild (kaisermann/svelte-i18n#270) or is replaced (esbuild).
+- **Why it still exists:** svelte-i18n 4.0.1 asks for `esbuild ^0.19.2`, which has a known security flaw (GHSA-67mh-4wv8-2f99).
+- **Remove when:** svelte-i18n ships without esbuild (kaisermann/svelte-i18n#270) or is replaced.
 - **Added:** 2026-12-29, web security updates.
 
 ## Version caps on mcp and authlib

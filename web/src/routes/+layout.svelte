@@ -1,18 +1,18 @@
 <script lang="ts">
-    import '$lib/styles.css';
+    import '#lib/styles.css';
     import { onMount } from 'svelte';
     import { goto, afterNavigate } from '$app/navigation';
     import { page } from '$app/state';
-    import { me, refreshMe, loadPublicConfig, logout, publicConfig } from '$lib/session';
-    import { userLabel, api, type Collection, type UserListType } from '$lib/api';
+    import { me, refreshMe, loadPublicConfig, logout, publicConfig } from '#lib/session.ts';
+    import { userLabel, api, type Collection, type UserListType } from '#lib/api.ts';
     import { get } from 'svelte/store';
-    import { initTheme } from '$lib/theme';
+    import { initTheme } from '#lib/theme.ts';
     import { _, locale } from 'svelte-i18n';
-    import { initI18n } from '$lib/i18n';
-    import WhatsNew from '$lib/WhatsNew.svelte';
-    import AlertsDropdown from '$lib/AlertsDropdown.svelte';
-    import Toast from '$lib/Toast.svelte';
-    import Icon from '$lib/Icon.svelte';
+    import { initI18n } from '#lib/i18n.ts';
+    import WhatsNew from '#lib/WhatsNew.svelte';
+    import AlertsDropdown from '#lib/AlertsDropdown.svelte';
+    import Toast from '#lib/Toast.svelte';
+    import Icon from '#lib/Icon.svelte';
 
     // Initialise i18n synchronously so strings are ready before first render.
     initI18n();

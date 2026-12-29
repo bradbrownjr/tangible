@@ -2,9 +2,9 @@
     import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, type Chore, type Collection } from '$lib/api';
-    import { Button, ConfirmDialog, Modal } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { api, type Chore, type Collection } from '#lib/api.ts';
+    import { Button, ConfirmDialog, Modal } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     let collection = $state<Collection | null>(null);
     let chores = $state<Chore[]>([]);

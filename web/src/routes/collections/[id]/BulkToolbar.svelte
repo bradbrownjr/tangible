@@ -1,7 +1,7 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
-    import { Button } from '$lib/components';
-    import type { Contact, Tag } from '$lib/api';
+    import { Button } from '#lib/components/index.ts';
+    import type { Contact, Tag } from '#lib/api.ts';
 
     interface LocationOption { id: string; label: string; }
 

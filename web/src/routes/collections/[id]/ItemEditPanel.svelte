@@ -1,8 +1,8 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
-    import { api } from '$lib/api';
-    import type { Category, Item } from '$lib/api';
-    import Icon from '$lib/Icon.svelte';
+    import { api } from '#lib/api.ts';
+    import type { Category, Item } from '#lib/api.ts';
+    import Icon from '#lib/Icon.svelte';
 
     interface Props {
         item: Item | null;

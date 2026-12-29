@@ -1,8 +1,8 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
-    import { IconButton } from '$lib/components';
-    import type { Item } from '$lib/api';
-    import { secondaryLine } from '$lib/itemDisplay';
+    import { IconButton } from '#lib/components/index.ts';
+    import type { Item } from '#lib/api.ts';
+    import { secondaryLine } from '#lib/itemDisplay.ts';
 
     interface RelationEntry { key: string; label: string; targetId: string; }
 

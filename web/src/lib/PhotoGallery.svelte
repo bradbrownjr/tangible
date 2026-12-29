@@ -1,7 +1,7 @@
 <script lang="ts">
-    import { api } from '$lib/api';
-    import Icon from '$lib/Icon.svelte';
-    import { Button } from '$lib/components';
+    import { api } from '#lib/api.ts';
+    import Icon from '#lib/Icon.svelte';
+    import { Button } from '#lib/components/index.ts';
 
     interface Photo {
         id: string;

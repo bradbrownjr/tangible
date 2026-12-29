@@ -1,10 +1,10 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { page } from '$app/state';
-    import { api, ApiError, type DueAlert, type Chore, type StandaloneTask, type Collection, type ScoreboardEntry } from '$lib/api';
+    import { api, ApiError, type DueAlert, type Chore, type StandaloneTask, type Collection, type ScoreboardEntry } from '#lib/api.ts';
     import { _ } from 'svelte-i18n';
-    import { EmptyState } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { EmptyState } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     let alerts = $state<DueAlert[]>([]);
     let loading = $state(true);

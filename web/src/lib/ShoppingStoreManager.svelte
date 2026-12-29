@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { api } from '$lib/api';
+    import { api } from '#lib/api.ts';
     import { _ } from 'svelte-i18n';
     import { tick } from 'svelte';
-    import { GROCERY_CATEGORIES } from '$lib/shoppingCategories';
-    import type { ShoppingCategory } from '$lib/shoppingCategories';
-    import Icon from '$lib/Icon.svelte';
-    import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+    import { GROCERY_CATEGORIES } from '#lib/shoppingCategories.ts';
+    import type { ShoppingCategory } from '#lib/shoppingCategories.ts';
+    import Icon from '#lib/Icon.svelte';
+    import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
     const PRESET_SLUGS = new Set(GROCERY_CATEGORIES.map((c) => c.slug));
 

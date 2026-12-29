@@ -3,9 +3,9 @@
     import { page } from '$app/state';
     import { goto } from '$app/navigation';
     import { _ } from 'svelte-i18n';
-    import { api, userLabel, type InvitationPreview } from '$lib/api';
-    import { me } from '$lib/session';
-    import { EmptyState, Button } from '$lib/components';
+    import { api, userLabel, type InvitationPreview } from '#lib/api.ts';
+    import { me } from '#lib/session.ts';
+    import { EmptyState, Button } from '#lib/components/index.ts';
 
     let preview = $state<InvitationPreview | null>(null);
     let loading = $state(true);

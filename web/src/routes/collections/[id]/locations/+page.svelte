@@ -2,9 +2,9 @@
     import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, type Collection, type LocationKind, type LocationNode } from '$lib/api';
-    import { Button, ConfirmDialog } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { api, type Collection, type LocationKind, type LocationNode } from '#lib/api.ts';
+    import { Button, ConfirmDialog } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     const KIND_ICON: Record<LocationKind, string> = {
         home:      'home',

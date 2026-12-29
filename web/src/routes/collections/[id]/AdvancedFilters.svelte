@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { _ } from 'svelte-i18n';
-    import type { Category, Tag } from '$lib/api';
+    import type { Category, Tag } from '#lib/api.ts';
 
     interface Props {
         isFocused: boolean;

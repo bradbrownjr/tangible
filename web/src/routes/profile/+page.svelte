@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { api, type User } from '$lib/api';
-    import { me, refreshMe } from '$lib/session';
+    import { api, type User } from '#lib/api.ts';
+    import { me, refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import { Alert, Button, FormField } from '$lib/components';
+    import { Alert, Button, FormField } from '#lib/components/index.ts';
 
     let displayName = $state($me ? ($me.display_name ?? '') : '');
     let email = $state($me ? ($me.email ?? '') : '');

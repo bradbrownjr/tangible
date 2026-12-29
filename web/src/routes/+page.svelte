@@ -2,9 +2,9 @@
     import { onMount, tick } from 'svelte';
     import { goto } from '$app/navigation';
     import { _ } from 'svelte-i18n';
-    import Icon from '$lib/Icon.svelte';
-    import { Button, Modal } from '$lib/components';
-    import { api, type Item, type Collection } from '$lib/api';
+    import Icon from '#lib/Icon.svelte';
+    import { Button, Modal } from '#lib/components/index.ts';
+    import { api, type Item, type Collection } from '#lib/api.ts';
 
     type SearchField =
         | 'all'

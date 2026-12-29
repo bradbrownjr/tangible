@@ -10,7 +10,7 @@
 -->
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
 
     interface Props {
         icon?: string;

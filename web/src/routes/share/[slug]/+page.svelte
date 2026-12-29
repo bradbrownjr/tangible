@@ -2,8 +2,8 @@
     import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, type Collection, type Item } from '$lib/api';
-    import { SectionCard, Badge, EmptyState } from '$lib/components';
+    import { api, type Collection, type Item } from '#lib/api.ts';
+    import { SectionCard, Badge, EmptyState } from '#lib/components/index.ts';
 
     let collection = $state<Collection | null>(null);
     let items = $state<Item[]>([]);

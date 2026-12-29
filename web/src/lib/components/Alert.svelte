@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
 
     interface Props {
         variant?: 'info' | 'success' | 'warning' | 'danger';

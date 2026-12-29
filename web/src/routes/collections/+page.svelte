@@ -3,9 +3,9 @@
     import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, type Category, type Collection, type CollectionListPair } from '$lib/api';
-    import { loadCategories, rootCategories } from '$lib/categories';
-    import Icon from '$lib/Icon.svelte';
+    import { api, type Category, type Collection, type CollectionListPair } from '#lib/api.ts';
+    import { loadCategories, rootCategories } from '#lib/categories.ts';
+    import Icon from '#lib/Icon.svelte';
 
     const PRESET_ICON: Record<string, string> = {
         art_decor:      'palette',
@@ -79,7 +79,7 @@
     }
 
     function cancel() {
-        goto('/collections', { replaceState: true });
+        goto('/collections', { replace: true });
     }
 
     async function create(e: Event) {
@@ -104,7 +104,7 @@
                     default_category_slug: null
                 });
                 await refresh();
-                goto('/collections', { replaceState: true });
+                goto('/collections', { replace: true });
             }
         } catch (e) {
             error = (e as Error).message;

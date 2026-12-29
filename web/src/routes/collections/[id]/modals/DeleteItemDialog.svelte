@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ConfirmDialog } from '$lib/components';
+    import { ConfirmDialog } from '#lib/components/index.ts';
     import { _ } from 'svelte-i18n';
 
     interface Props {

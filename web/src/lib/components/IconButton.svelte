@@ -2,7 +2,7 @@
      Usage: <IconButton name="trash-2" label="Delete item" onclick={handler} />
 -->
 <script lang="ts">
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
 
     interface Props {
         name: string;

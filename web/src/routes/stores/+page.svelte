@@ -1,5 +1,5 @@
 <script lang="ts">
-    import ShoppingStoreManager from '$lib/ShoppingStoreManager.svelte';
+    import ShoppingStoreManager from '#lib/ShoppingStoreManager.svelte';
     import { _ } from 'svelte-i18n';
     import { page } from '$app/state';
 

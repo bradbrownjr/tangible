@@ -234,7 +234,7 @@ tangible/
 │   │   └── main.py
 │   ├── alembic/         # Migrations (shipped to /opt/tangible/share/tangible/alembic in image)
 │   └── tests/           # pytest, currently 42 passing
-├── web/                 # SvelteKit 2.8 / Svelte 5 runes / adapter-static
+├── web/                 # SvelteKit 3 / Svelte 5 runes / adapter-static
 │   └── src/{lib,routes,app.html}
 ├── android/             # AGP 8.7.2, Kotlin 2.0.21, Hilt, Room, Compose
 │   └── app/src/main/java/io/github/bradbrownjr/tangible/
@@ -247,7 +247,7 @@ tangible/
 ## Tech Stack Versions
 
 - Python 3.12, FastAPI 0.115, SQLAlchemy 2, Alembic, slowapi, structlog, prometheus-client 0.21, uv 0.5.4
-- Node 22, SvelteKit 2.8, Svelte 5, adapter-static
+- Node 22.17+, SvelteKit 3, Svelte 5, TypeScript 6, adapter-static (SvelteKit options live in `web/vite.config.ts`; import shared code as `#lib/file.ts`)
 - Kotlin 2.0.21, AGP 8.7.2, KSP `2.0.21-1.0.28` (KSP1 worker forced — see gotchas)
 - Compose BOM 2024.11, Hilt 2.52, Room 2.6.1, WorkManager 2.10
 - Docker buildx multi-arch (linux/amd64, linux/arm64) → GHCR
@@ -536,7 +536,7 @@ matching token from this table rather than inventing new ones.
 ### Iconography
 
 - **Sole icon source (web):** all icons must use `<Icon name="lucide-name" />` from
-  `$lib/Icon.svelte`. Never add bare `<svg>` elements to `.svelte` files (except
+  `#lib/Icon.svelte`. Never add bare `<svg>` elements to `.svelte` files (except
   inside `Icon.svelte` itself and `branding/` directories).
 - **No glyph substitutes:** do not use Unicode characters as icon replacements
   (e.g. `↑ ↓ ▴ ▾ ▲ ▼ ✕ ✓`). Replace with the appropriate `<Icon>` component.

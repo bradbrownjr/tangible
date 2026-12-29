@@ -2,19 +2,19 @@
     import { onMount, untrack } from 'svelte';
     import { page } from '$app/state';
     import { goto } from '$app/navigation';
-    import { api, type Collection, type UserListType } from '$lib/api';
-    import { categoriesForType } from '$lib/shoppingCategories';
+    import { api, type Collection, type UserListType } from '#lib/api.ts';
+    import { categoriesForType } from '#lib/shoppingCategories.ts';
     import { _ } from 'svelte-i18n';
-    import Icon from '$lib/Icon.svelte';
-    import IconButton from '$lib/components/IconButton.svelte';
-    import DataTable from '$lib/components/DataTable.svelte';
-    import type { Column } from '$lib/components/data-table-types.js';
-    import FiltersPanel from '$lib/components/FiltersPanel.svelte';
-    import Modal from '$lib/components/Modal.svelte';
-    import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-    import Button from '$lib/components/Button.svelte';
-    import EmptyState from '$lib/components/EmptyState.svelte';
-    import FormField from '$lib/components/FormField.svelte';
+    import Icon from '#lib/Icon.svelte';
+    import IconButton from '#lib/components/IconButton.svelte';
+    import DataTable from '#lib/components/DataTable.svelte';
+    import type { Column } from '#lib/components/data-table-types.ts';
+    import FiltersPanel from '#lib/components/FiltersPanel.svelte';
+    import Modal from '#lib/components/Modal.svelte';
+    import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+    import Button from '#lib/components/Button.svelte';
+    import EmptyState from '#lib/components/EmptyState.svelte';
+    import FormField from '#lib/components/FormField.svelte';
 
     interface FeedEntry {
         id: string;

@@ -1,8 +1,8 @@
 <script lang="ts">
     import { page } from '$app/state';
-    import { me } from '$lib/session';
+    import { me } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
 
     let { children } = $props();
 

@@ -2,12 +2,12 @@
     import { page } from '$app/state';
     import { goto } from '$app/navigation';
     import { setContext } from 'svelte';
-    import { api, type Collection } from '$lib/api';
-    import { me } from '$lib/session';
+    import { api, type Collection } from '#lib/api.ts';
+    import { me } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
-    import Icon from '$lib/Icon.svelte';
-    import Modal from '$lib/components/Modal.svelte';
-    import { ConfirmDialog } from '$lib/components';
+    import Icon from '#lib/Icon.svelte';
+    import Modal from '#lib/components/Modal.svelte';
+    import { ConfirmDialog } from '#lib/components/index.ts';
     import TemplatesPage from './templates/+page.svelte';
     import LocationsPage from './locations/+page.svelte';
     import BundlesPage from './bundles/+page.svelte';

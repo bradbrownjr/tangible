@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Modal } from '$lib/components';
+    import { Modal } from '#lib/components/index.ts';
     import { _ } from 'svelte-i18n';
 
     interface ArchivePayload {

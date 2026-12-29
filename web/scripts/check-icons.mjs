@@ -11,7 +11,7 @@
  *      (these render silently blank at runtime).
  *
  * Allowlisted:
- *   - $lib/Icon.svelte (the canonical icon wrapper — contains real <svg>)
+ *   - src/lib/Icon.svelte (the canonical icon wrapper — contains real <svg>)
  *   - static/branding/ and src/...branding/ directories
  *   - User-authored content placeholders (notes, captions, comments copy)
  *

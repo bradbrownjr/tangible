@@ -3,7 +3,7 @@
     import { page } from '$app/state';
     import { onMount } from 'svelte';
     import { _ } from 'svelte-i18n';
-    import { api, type UserListType } from '$lib/api';
+    import { api, type UserListType } from '#lib/api.ts';
 
     interface Props { children: import('svelte').Snippet; }
     let { children }: Props = $props();

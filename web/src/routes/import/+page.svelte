@@ -2,10 +2,10 @@
     import { onMount, untrack } from 'svelte';
     import { page } from '$app/state';
     import { _ } from 'svelte-i18n';
-    import { api, ApiError, type Category, type Collection } from '$lib/api';
-    import { childrenOf, loadCategories, rootCategories } from '$lib/categories';
-    import { Alert } from '$lib/components';
-    import Icon from '$lib/Icon.svelte';
+    import { api, ApiError, type Category, type Collection } from '#lib/api.ts';
+    import { childrenOf, loadCategories, rootCategories } from '#lib/categories.ts';
+    import { Alert } from '#lib/components/index.ts';
+    import Icon from '#lib/Icon.svelte';
 
     let collections = $state<Collection[]>([]);
     let collectionId = $state('');

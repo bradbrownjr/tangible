@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { api } from '$lib/api';
-    import { me, refreshMe } from '$lib/session';
-    import { theme, palette, PALETTES, resolve, type ThemeMode } from '$lib/theme';
+    import { api } from '#lib/api.ts';
+    import { me, refreshMe } from '#lib/session.ts';
+    import { theme, palette, PALETTES, resolve, type ThemeMode } from '#lib/theme.ts';
     import { _, locale } from 'svelte-i18n';
-    import { LOCALES, setLocale } from '$lib/i18n';
+    import { LOCALES, setLocale } from '#lib/i18n.ts';
 
     let selectedLocale = $state($me?.locale ?? $locale ?? 'en');
     $effect(() => { if ($me?.locale) selectedLocale = $me.locale; });

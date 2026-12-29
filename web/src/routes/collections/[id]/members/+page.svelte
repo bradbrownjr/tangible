@@ -11,8 +11,8 @@
         type Membership,
         type Role,
         type ShareLink
-    } from '$lib/api';
-    import { Button, ConfirmDialog } from '$lib/components';
+    } from '#lib/api.ts';
+    import { Button, ConfirmDialog } from '#lib/components/index.ts';
 
     let collection = $state<Collection | null>(null);
     let members = $state<Membership[]>([]);

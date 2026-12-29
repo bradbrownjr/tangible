@@ -3,8 +3,8 @@
     import { page } from '$app/state';
     import { onMount } from 'svelte';
     import { _ } from 'svelte-i18n';
-    import { api, type Collection } from '$lib/api';
-    import { me } from '$lib/session';
+    import { api, type Collection } from '#lib/api.ts';
+    import { me } from '#lib/session.ts';
 
     interface Props { children: import('svelte').Snippet; }
     let { children }: Props = $props();

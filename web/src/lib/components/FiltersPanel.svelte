@@ -1,6 +1,6 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
-    import Icon from '$lib/Icon.svelte';
+    import Icon from '#lib/Icon.svelte';
     import type { Snippet } from 'svelte';
 
     interface Props {
