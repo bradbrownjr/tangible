@@ -4,6 +4,8 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.95] — 2026-12-29
+
 ### Fixed
 - Android: purchases, restocks and new chores made while the server can't be
   reached are now kept and sent again until they go through. Before, an error
