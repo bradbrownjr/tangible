@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import sessionmaker
 
+from tangible import __version__
 from tangible.retro.command_router import CommandRouter, CommandExit
 from tangible.retro.layout import Screen, clear_screen
 from tangible.retro.telnet_transport import TelnetTransport
@@ -281,7 +282,7 @@ class TelnetSession:
         return f"""{clear_screen()}
 {'='*80}
 {'TANGIBLE INVENTORY MANAGEMENT SYSTEM'.center(80)}
-{'V0.25.92 — TELNET INTERFACE'.center(80)}
+{f'V{__version__} — TELNET INTERFACE'.center(80)}
 {'='*80}
 \r
 """

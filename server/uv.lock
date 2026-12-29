@@ -1682,7 +1682,7 @@ wheels = [
 
 [[package]]
 name = "tangible"
-version = "0.25.92"
+version = "0.25.93"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

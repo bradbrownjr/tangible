@@ -4,6 +4,16 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.93] — 2026-12-29
+
+### Security
+- Updated server and web packages with known security flaws, including the
+  ones that read uploaded photos and PDFs.
+- Fixed a flaw that let someone slow down the server without signing in.
+
+### Fixed
+- New installs no longer crash while setting up the database.
+
 ## [0.25.92] — 2026-05-30
 
 ### Added
