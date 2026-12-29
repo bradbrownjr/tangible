@@ -49,7 +49,7 @@ class Screen:
     def render(self) -> str:
         """Render the full 24-row screen."""
         lines = []
-        
+
         # Row 1: Status bar (date refreshed at render time)
         now = datetime.now()
         date_str = now.strftime("%m/%d/%Y")
@@ -58,33 +58,33 @@ class Screen:
         gap = WIDTH - len(left) - len(right)
         status = left + " " * max(1, gap) + right
         lines.append(status[:WIDTH])
-        
+
         # Row 2: Title
         title_line = self.title.center(WIDTH)
         lines.append(title_line[:WIDTH])
-        
+
         # Row 3: separator
         lines.append("-" * WIDTH)
-        
+
         # Rows 4-20: Work area (17 rows)
         for i in range(WORK_ROWS):
             if i < len(self.work_lines):
                 lines.append(self.work_lines[i])
             else:
                 lines.append("")
-        
+
         # Row 21: separator
         lines.append("-" * WIDTH)
-        
+
         # Row 22: Message/error line
         lines.append(self.message)
-        
+
         # Row 23: Command hints
         lines.append(self.hints)
-        
+
         # Row 24: Input prompt + cursor indicator
         lines.append(self.prompt)
-        
+
         # Ensure exactly 24 lines
         while len(lines) < HEIGHT:
             lines.append("")
@@ -154,23 +154,23 @@ def dense_table(headers: list[tuple[str, int]], rows: list[tuple[str, ...]], max
     Returns list of display lines (header + divider + data rows).
     """
     lines = []
-    
+
     # Header divider
     divider = ""
     for _, width in headers:
         divider += "+" + "-" * (width + 2)
     divider += "+"
     lines.append(divider[:WIDTH])
-    
+
     # Header row
     header = "|"
     for label, width in headers:
         header += " " + pad_left(label, width) + " |"
     lines.append(header[:WIDTH])
-    
+
     # Data divider
     lines.append(divider[:WIDTH])
-    
+
     # Data rows (capped at max_rows)
     for i, row in enumerate(rows[:max_rows]):
         data_row = "|"
@@ -178,10 +178,10 @@ def dense_table(headers: list[tuple[str, int]], rows: list[tuple[str, ...]], max
             cell = str(row[j] if j < len(row) else "")
             data_row += " " + pad_left(cell, width) + " |"
         lines.append(data_row[:WIDTH])
-    
+
     # Footer divider
     lines.append(divider[:WIDTH])
-    
+
     return lines
 
 

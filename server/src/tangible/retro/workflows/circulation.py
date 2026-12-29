@@ -33,7 +33,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -49,7 +49,7 @@ def _auth_filter(user, Collection):
 # Entry point
 # ---------------------------------------------------------------------------
 
-async def circulation_menu(session: "TelnetSession") -> None:
+async def circulation_menu(session: TelnetSession) -> None:
     """Circulation desk: LOAN / RET / HOLD dispatch."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -97,13 +97,11 @@ async def circulation_menu(session: "TelnetSession") -> None:
 # LOAN — check out an item
 # ---------------------------------------------------------------------------
 
-async def _loan_checkout(session: "TelnetSession", item_lookup: str) -> None:
+async def _loan_checkout(session: TelnetSession, item_lookup: str) -> None:
     """Check out an item: find item → check availability → find/pick contact → set due date → commit."""
-    from tangible.models.collection import Collection
-    from tangible.models.contact import Contact
-    from tangible.models.item import Item
-    from tangible.models.loan import Loan
     from tangible.models.base import ulid_str
+    from tangible.models.contact import Contact
+    from tangible.models.loan import Loan
     from tangible.models.user import User
 
     Session = sessionmaker(bind=session.engine, autoflush=False, autocommit=False, future=True)
@@ -128,11 +126,11 @@ async def _loan_checkout(session: "TelnetSession", item_lookup: str) -> None:
         item_qty = item.quantity
 
     if existing:
-        await _error_screen(session, f"ITEM ALREADY ON LOAN — USE RET TO RETURN FIRST")
+        await _error_screen(session, "ITEM ALREADY ON LOAN — USE RET TO RETURN FIRST")
         return
 
     if item_qty < 1:
-        await _error_screen(session, f"ITEM QTY IS 0 — CANNOT CHECK OUT")
+        await _error_screen(session, "ITEM QTY IS 0 — CANNOT CHECK OUT")
         return
 
     # --- Step 2: contact search ---
@@ -160,7 +158,7 @@ async def _loan_checkout(session: "TelnetSession", item_lookup: str) -> None:
     if due_input:
         due_at = _parse_date(due_input)
         if due_at is None:
-            await _error_screen(session, f"INVALID DATE FORMAT — USE MM/DD/YYYY")
+            await _error_screen(session, "INVALID DATE FORMAT — USE MM/DD/YYYY")
             return
     else:
         due_at = datetime.now(UTC) + timedelta(days=DEFAULT_LOAN_DAYS)
@@ -212,11 +210,9 @@ async def _loan_checkout(session: "TelnetSession", item_lookup: str) -> None:
 # RET — return an item
 # ---------------------------------------------------------------------------
 
-async def _loan_return(session: "TelnetSession", item_lookup: str) -> None:
+async def _loan_return(session: TelnetSession, item_lookup: str) -> None:
     """Return a checked-out item."""
-    from tangible.models.collection import Collection
     from tangible.models.contact import Contact
-    from tangible.models.item import Item
     from tangible.models.loan import Loan
     from tangible.models.user import User
 
@@ -297,7 +293,7 @@ async def _loan_return(session: "TelnetSession", item_lookup: str) -> None:
 # HOLD — browse active loans
 # ---------------------------------------------------------------------------
 
-async def _active_loans(session: "TelnetSession") -> None:
+async def _active_loans(session: TelnetSession) -> None:
     """List all active loans with overdue flag; select to view detail."""
     from tangible.models.collection import Collection
     from tangible.models.contact import Contact
@@ -396,7 +392,7 @@ async def _active_loans(session: "TelnetSession") -> None:
         # else: redraw
 
 
-async def _loan_detail(session: "TelnetSession", loan_id: str) -> None:
+async def _loan_detail(session: TelnetSession, loan_id: str) -> None:
     """Show detail for a specific loan with return option."""
     from tangible.models.contact import Contact
     from tangible.models.item import Item
@@ -450,7 +446,7 @@ async def _loan_detail(session: "TelnetSession", loan_id: str) -> None:
 # Contact picker
 # ---------------------------------------------------------------------------
 
-async def _pick_contact(session: "TelnetSession", user_id, engine) -> str | None:
+async def _pick_contact(session: TelnetSession, user_id, engine) -> str | None:
     """Search contacts by name; let operator pick one. Returns contact_id or None."""
     from tangible.models.contact import Contact
     from tangible.models.user import User
@@ -556,7 +552,7 @@ def _parse_date(s: str) -> datetime | None:
     return None
 
 
-async def _error_screen(session: "TelnetSession", msg: str) -> None:
+async def _error_screen(session: TelnetSession, msg: str) -> None:
     """Show an error message and wait for keypress."""
     screen = Screen(operator=session.username or "")
     screen.set_message(msg[:78])

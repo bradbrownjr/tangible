@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.orm import sessionmaker
 
 from tangible.db import get_engine
-from sqlalchemy.orm import sessionmaker
 
 if TYPE_CHECKING:
     from tangible.config import Settings
@@ -38,7 +38,7 @@ _MAX_REQUEST_BYTES = 256 * 1024  # 256 KB
 # Server factory
 # ---------------------------------------------------------------------------
 
-async def create_http_server(settings: "Settings") -> asyncio.Server:
+async def create_http_server(settings: Settings) -> asyncio.Server:
     handler = _make_handler(settings)
     return await asyncio.start_server(
         handler,
@@ -47,8 +47,7 @@ async def create_http_server(settings: "Settings") -> asyncio.Server:
     )
 
 
-def _make_handler(settings: "Settings"):
-    from tangible.retro.ban_service import is_banned, record_attempt
+def _make_handler(settings: Settings):
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
@@ -76,7 +75,7 @@ async def _handle_request(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
     ip: str,
-    settings: "Settings",
+    settings: Settings,
 ) -> None:
     from tangible.retro.ban_service import is_banned, record_attempt
 
@@ -182,7 +181,7 @@ async def _dispatch(
     query: dict[str, list[str]],
     post_data: dict[str, list[str]],
     username: str,
-    settings: "Settings",
+    settings: Settings,
 ) -> None:
     engine = get_engine()
     Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
@@ -440,9 +439,9 @@ async def _dispatch(
 # ---------------------------------------------------------------------------
 
 def _page_home(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
     from tangible.models.collection import Collection
     from tangible.models.user import User
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -472,10 +471,10 @@ def _page_home(db: DBSession, username: str) -> bytes:
 
 
 def _page_collections(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
     from tangible.models.collection import Collection
-    from tangible.models.user import User
     from tangible.models.item import Item
+    from tangible.models.user import User
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -495,7 +494,7 @@ def _page_collections(db: DBSession, username: str) -> bytes:
         link = f'<A HREF="/collections/{c.id}">{c.name}</A>'
         body += table_row([link, c.description or "", str(count)])
     body += table_end()
-    body += f'\n<P><A HREF="/items/new">[ + Add Item ]</A></P>\n'
+    body += '\n<P><A HREF="/items/new">[ + Add Item ]</A></P>\n'
 
     return page("Collections", body, nav_user=username)
 
@@ -506,13 +505,21 @@ _ITEMS_PER_PAGE = 25
 def _page_collection(
     db: DBSession, username: str, collection_id: str, page_num: int, search: str
 ) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end, pagination_links, form_start, form_end,
-        input_text, input_hidden, input_submit
-    )
     from tangible.models.collection import Collection
     from tangible.models.item import Item
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_hidden,
+        input_submit,
+        input_text,
+        page,
+        pagination_links,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     coll = db.get(Collection, collection_id)
@@ -557,9 +564,9 @@ def _page_collection(
 
 
 def _page_item(db: DBSession, username: str, item_id: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
     from tangible.models.item import Item
     from tangible.models.photo import Photo
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     item = db.get(Item, item_id)
     if item is None:
@@ -612,13 +619,20 @@ def _page_item(db: DBSession, username: str, item_id: str) -> bytes:
 def _page_search(
     db: DBSession, username: str, search: str, collection_id: str, page_num: int
 ) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end, pagination_links,
-        form_start, form_end, input_text, input_submit
-    )
-    from tangible.models.item import Item
     from tangible.models.collection import Collection
+    from tangible.models.item import Item
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_submit,
+        input_text,
+        page,
+        pagination_links,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -667,13 +681,19 @@ def _page_search(
 
 
 def _page_new_item(db: DBSession, username: str, collection_id: str) -> bytes:
-    from tangible.retro.html_gen import (
-        page, form_start, form_end, input_text, input_textarea, input_hidden,
-        input_submit, select_field
-    )
-    from tangible.models.collection import Collection
     from tangible.models.category import Category
+    from tangible.models.collection import Collection
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_hidden,
+        input_submit,
+        input_text,
+        input_textarea,
+        page,
+        select_field,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -707,7 +727,7 @@ def _page_new_item(db: DBSession, username: str, collection_id: str) -> bytes:
 
 
 def _action_create_item(
-    db: DBSession, username: str, p, settings: "Settings"
+    db: DBSession, username: str, p, settings: Settings
 ) -> bytes | str:
     from tangible.models.item import Item
     from tangible.models.user import User
@@ -742,12 +762,18 @@ def _action_create_item(
 
 
 def _page_edit_item(db: DBSession, username: str, item_id: str) -> bytes:
-    from tangible.retro.html_gen import (
-        page, form_start, form_end, input_text, input_textarea,
-        input_hidden, input_submit, select_field
-    )
-    from tangible.models.item import Item
     from tangible.models.category import Category
+    from tangible.models.item import Item
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_hidden,
+        input_submit,
+        input_text,
+        input_textarea,
+        page,
+        select_field,
+    )
 
     item = db.get(Item, item_id)
     if item is None:
@@ -825,13 +851,19 @@ def _page_lists(db: DBSession, username: str) -> bytes:
 def _page_list(
     db: DBSession, username: str, list_type: str, coll_id: str, show_done: bool
 ) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end,
-        form_start, form_end, input_hidden, input_submit
-    )
-    from tangible.models.shopping import ShoppingItem
     from tangible.models.collection import Collection
+    from tangible.models.shopping import ShoppingItem
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_hidden,
+        input_submit,
+        page,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     label = _LIST_TYPE_LABELS.get(list_type, list_type)
     user = db.scalar(select(User).where(User.username == username))
@@ -903,12 +935,18 @@ def _page_list(
 def _page_new_shopping_item(
     db: DBSession, username: str, list_type: str, coll_id: str
 ) -> bytes:
-    from tangible.retro.html_gen import (
-        page, form_start, form_end, input_text, input_textarea,
-        input_hidden, input_submit, select_field
-    )
     from tangible.models.collection import Collection
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_hidden,
+        input_submit,
+        input_text,
+        input_textarea,
+        page,
+        select_field,
+    )
 
     label = _LIST_TYPE_LABELS.get(list_type, list_type)
     user = db.scalar(select(User).where(User.username == username))
@@ -944,8 +982,8 @@ def _page_new_shopping_item(
 
 
 def _action_create_shopping_item(db: DBSession, username: str, p) -> bytes | str:
-    from tangible.models.shopping import ShoppingItem
     from tangible.models.base import ulid_str
+    from tangible.models.shopping import ShoppingItem
 
     name = p("name").strip()
     if not name:
@@ -1002,14 +1040,21 @@ def _action_buy_shopping_item(db: DBSession, username: str, item_id: str, list_t
 # ---------------------------------------------------------------------------
 
 def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end,
-        form_start, form_end, input_text, input_textarea,
-        input_hidden, input_submit, select_field
-    )
-    from tangible.models.maintenance import StandaloneTask
     from tangible.models.collection import Collection
+    from tangible.models.maintenance import StandaloneTask
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_submit,
+        input_text,
+        input_textarea,
+        page,
+        select_field,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1078,9 +1123,9 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
 
 
 def _action_create_task(db: DBSession, username: str, p) -> bytes | str:
+    from tangible.models.base import ulid_str
     from tangible.models.maintenance import StandaloneTask
     from tangible.models.user import User
-    from tangible.models.base import ulid_str
 
     user = db.scalar(select(User).where(User.username == username))
     title = p("title").strip()
@@ -1131,13 +1176,18 @@ def _action_complete_task(db: DBSession, username: str, task_id: str) -> bytes |
 # ---------------------------------------------------------------------------
 
 def _page_chores(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end,
-        form_start, form_end, input_submit
-    )
-    from tangible.models.maintenance import Chore
     from tangible.models.collection import Collection
+    from tangible.models.maintenance import Chore
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_submit,
+        page,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1177,8 +1227,8 @@ def _page_chores(db: DBSession, username: str) -> bytes:
 
 
 def _action_complete_chore(db: DBSession, username: str, chore_id: str) -> bytes | str:
-    from tangible.models.maintenance import Chore, ChoreCompletion
     from tangible.models.base import ulid_str
+    from tangible.models.maintenance import Chore, ChoreCompletion
 
     chore = db.get(Chore, chore_id)
     if chore is None:
@@ -1201,14 +1251,19 @@ def _action_complete_chore(db: DBSession, username: str, chore_id: str) -> bytes
 # ---------------------------------------------------------------------------
 
 def _page_maintenance(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import (
-        page, table_start, table_row, table_end,
-        form_start, form_end, input_submit
-    )
-    from tangible.models.maintenance import MaintenanceTask
-    from tangible.models.item import Item
     from tangible.models.collection import Collection
+    from tangible.models.item import Item
+    from tangible.models.maintenance import MaintenanceTask
     from tangible.models.user import User
+    from tangible.retro.html_gen import (
+        form_end,
+        form_start,
+        input_submit,
+        page,
+        table_end,
+        table_row,
+        table_start,
+    )
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1250,8 +1305,8 @@ def _page_maintenance(db: DBSession, username: str) -> bytes:
 
 
 def _action_complete_maintenance(db: DBSession, username: str, task_id: str) -> bytes | str:
-    from tangible.models.maintenance import MaintenanceTask, MaintenanceCompletion
     from tangible.models.base import ulid_str
+    from tangible.models.maintenance import MaintenanceCompletion, MaintenanceTask
 
     task = db.get(MaintenanceTask, task_id)
     if task is None:
@@ -1274,10 +1329,10 @@ def _action_complete_maintenance(db: DBSession, username: str, task_id: str) -> 
 # ---------------------------------------------------------------------------
 
 def _page_locations(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
-    from tangible.models.location import Location
     from tangible.models.collection import Collection
+    from tangible.models.location import Location
     from tangible.models.user import User
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1312,9 +1367,9 @@ def _page_locations(db: DBSession, username: str) -> bytes:
 
 
 def _page_location(db: DBSession, username: str, location_id: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
-    from tangible.models.location import Location
     from tangible.models.item import Item
+    from tangible.models.location import Location
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     loc = db.get(Location, location_id)
     if loc is None:
@@ -1345,12 +1400,12 @@ def _page_location(db: DBSession, username: str, location_id: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 def _page_loans(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end
-    from tangible.models.loan import Loan
-    from tangible.models.item import Item
-    from tangible.models.contact import Contact
     from tangible.models.collection import Collection
+    from tangible.models.contact import Contact
+    from tangible.models.item import Item
+    from tangible.models.loan import Loan
     from tangible.models.user import User
+    from tangible.retro.html_gen import page, table_end, table_row, table_start
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1399,9 +1454,9 @@ def _page_loans(db: DBSession, username: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 def _page_stores(db: DBSession, username: str) -> bytes:
-    from tangible.retro.html_gen import page, table_start, table_row, table_end, _e
     from tangible.models.shopping import ShoppingStore, ShoppingStoreAisle
     from tangible.models.user import User
+    from tangible.retro.html_gen import _e, page, table_end, table_row, table_start
 
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
@@ -1434,10 +1489,11 @@ def _page_stores(db: DBSession, username: str) -> bytes:
     return page("Stores", body, nav_user=username)
 
 
-def _serve_photo(db: DBSession, item_id: str, fmt: str, settings: "Settings") -> bytes | None:
+def _serve_photo(db: DBSession, item_id: str, fmt: str, settings: Settings) -> bytes | None:
+    import os
+
     from tangible.models.photo import Photo
     from tangible.retro.html_gen import photo_to_gif, photo_to_jpeg
-    import os
 
     photo = db.scalar(
         select(Photo).where(Photo.item_id == item_id, Photo.is_primary == True)  # noqa: E712

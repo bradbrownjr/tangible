@@ -70,7 +70,7 @@ def redirect_response(location: str) -> bytes:
     return (
         "<HTML><HEAD><TITLE>Redirect</TITLE></HEAD>"
         f'<BODY><P>Redirecting to <A HREF="{_e(location)}">{_e(location)}</A></P></BODY></HTML>\n'
-    ).encode("utf-8")
+    ).encode()
 
 
 # ---------------------------------------------------------------------------

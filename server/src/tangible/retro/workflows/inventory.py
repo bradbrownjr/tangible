@@ -31,7 +31,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     """Read a line, converting transport errors to _IdleTimeout."""
     try:
         return await session.transport.readline()
@@ -40,7 +40,7 @@ async def _readline(session: "TelnetSession") -> str:
     return ""  # unreachable
 
 
-async def inventory_menu(session: "TelnetSession") -> None:
+async def inventory_menu(session: TelnetSession) -> None:
     """Main inventory submenu: accepts inline or bare commands."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -83,9 +83,10 @@ async def inventory_menu(session: "TelnetSession") -> None:
         # Unrecognized: silently redraw menu
 
 
-async def _get_user(session: "TelnetSession", db):
+async def _get_user(session: TelnetSession, db):
     """Fetch current user from DB. Returns None and writes error if missing."""
     from sqlalchemy import select
+
     from tangible.models.user import User
     user = db.scalar(select(User).where(User.username == session.username))
     if not user:
@@ -98,11 +99,10 @@ def _auth_filter(user, Collection):
     return (Collection.owner_id == user.id) | Collection.memberships.any(user_id=user.id)
 
 
-async def _inventory_item(session: "TelnetSession", lookup: str) -> None:
+async def _inventory_item(session: TelnetSession, lookup: str) -> None:
     """Lookup item by ID or barcode; show detail screen."""
     from tangible.models.collection import Collection
     from tangible.models.item import Item
-    from tangible.models.loan import Loan
 
     Session = sessionmaker(bind=session.engine, autoflush=False, autocommit=False, future=True)
 
@@ -142,7 +142,7 @@ async def _inventory_item(session: "TelnetSession", lookup: str) -> None:
     await _show_item_detail(session, item_id)
 
 
-async def _inventory_find(session: "TelnetSession", search_term: str) -> None:
+async def _inventory_find(session: TelnetSession, search_term: str) -> None:
     """Search items by title; show paginated results."""
     from tangible.models.collection import Collection
     from tangible.models.item import Item
@@ -222,7 +222,7 @@ async def _inventory_find(session: "TelnetSession", search_term: str) -> None:
             # Else: invalid number, redraw
 
 
-async def _show_item_detail(session: "TelnetSession", item_id: str) -> None:
+async def _show_item_detail(session: TelnetSession, item_id: str) -> None:
     """Display full item detail. Reloads fresh from DB on each loop iteration."""
     from tangible.models.collection import Collection
     from tangible.models.contact import Contact
@@ -294,7 +294,7 @@ async def _show_item_detail(session: "TelnetSession", item_id: str) -> None:
         # Else: unrecognized, redraw
 
 
-async def _adjust_item(session: "TelnetSession", item_id: str) -> None:
+async def _adjust_item(session: TelnetSession, item_id: str) -> None:
     """Adjust quantity, location, or condition for an item."""
     from tangible.models.item import Item
 

@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session as DBSession
 
 from tangible.auth.deps import AuthContext, collection_role, require_user
 from tangible.db import get_session
-from tangible.models import Collection, Item, MaintenanceCompletion, MaintenanceTask, MaintenanceTaskConsumable
+from tangible.models import (
+    Collection,
+    Item,
+    MaintenanceCompletion,
+    MaintenanceTask,
+    MaintenanceTaskConsumable,
+)
 from tangible.models.user import CollectionMembership
 from tangible.schemas import (
     MaintenanceCompletePayload,

@@ -21,11 +21,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-async def start_retro_servers(settings: "Settings") -> list[asyncio.Server]:
+async def start_retro_servers(settings: Settings) -> list[asyncio.Server]:
     """Start all enabled retro servers and return their handles."""
+    from tangible.retro.gopher import create_gopher_server
     from tangible.retro.http import create_http_server
     from tangible.retro.telnet import create_telnet_server
-    from tangible.retro.gopher import create_gopher_server
 
     servers: list[asyncio.Server] = []
 

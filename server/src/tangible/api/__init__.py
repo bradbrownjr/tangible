@@ -22,17 +22,17 @@ from tangible.api import loans as loans_router
 from tangible.api import locations as locations_router
 from tangible.api import maintenance as maintenance_router
 from tangible.api import manual_bundles as manual_bundles_router
-from tangible.api import tasks as tasks_router
 from tangible.api import meta as meta_router
 from tangible.api import metadata as metadata_router
 from tangible.api import notifications as notifications_router
 from tangible.api import photos as photos_router
+from tangible.api import retro_bans as retro_bans_router
 from tangible.api import share as share_router
 from tangible.api import shopping as shopping_router
 from tangible.api import sync as sync_router
-from tangible.api import retro_bans as retro_bans_router
 from tangible.api import system as system_router
 from tangible.api import tags as tags_router
+from tangible.api import tasks as tasks_router
 from tangible.api import webhooks as webhooks_router
 
 api_router = APIRouter()

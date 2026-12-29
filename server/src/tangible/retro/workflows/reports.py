@@ -34,7 +34,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -50,7 +50,7 @@ def _auth_filter(user, Collection):
 # Public entry point
 # ---------------------------------------------------------------------------
 
-async def reports_menu(session: "TelnetSession") -> None:
+async def reports_menu(session: TelnetSession) -> None:
     """Main reports submenu."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -84,7 +84,7 @@ async def reports_menu(session: "TelnetSession") -> None:
 # Chore history
 # ---------------------------------------------------------------------------
 
-async def _chore_history(session: "TelnetSession") -> None:
+async def _chore_history(session: TelnetSession) -> None:
     from tangible.models.collection import Collection
     from tangible.models.maintenance import Chore, ChoreCompletion
     from tangible.models.user import User
@@ -163,7 +163,7 @@ async def _chore_history(session: "TelnetSession") -> None:
 # Maintenance history
 # ---------------------------------------------------------------------------
 
-async def _maint_history(session: "TelnetSession") -> None:
+async def _maint_history(session: TelnetSession) -> None:
     from tangible.models.collection import Collection
     from tangible.models.item import Item
     from tangible.models.maintenance import MaintenanceCompletion, MaintenanceTask

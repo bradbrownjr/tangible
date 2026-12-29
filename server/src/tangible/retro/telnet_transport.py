@@ -77,31 +77,31 @@ class TelnetTransport:
                 ConnectionResetError if client disconnects or sends Ctrl+C/Ctrl+D.
         """
         buf = bytearray()
-        
+
         while True:
             try:
                 byte = await asyncio.wait_for(
                     self.reader.read(1), timeout=self.idle_timeout
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise TimeoutError("Session idle timeout")
-            
+
             if not byte:
                 raise ConnectionResetError("Client disconnected")
-            
+
             b = byte[0]
-            
+
             # Telnet IAC (Interpret As Command) — skip 2 more bytes
             if b == 255:
                 cmd = await self.reader.read(1)
                 if cmd and cmd[0] in (251, 252, 253, 254):
                     await self.reader.read(1)  # option byte
                 continue
-            
+
             # Ctrl+C (SIGINT), Ctrl+D (EOF), Ctrl+Z (SUB)
             if b in (3, 4, 26):
                 raise ConnectionResetError("Client cancelled (Ctrl+C/D/Z)")
-            
+
             # Backspace or Delete
             if b in (8, 127):
                 if buf:
@@ -109,23 +109,23 @@ class TelnetTransport:
                     if self.echo_on:
                         self.writer.write(b"\x08 \x08")  # BS SPACE BS for visual delete
                 continue
-            
+
             # CR (telnet sends CR+LF or CR+NUL) — end of line
             if b == 13:
                 next_byte = await self.reader.read(1)
                 # Swallow LF or NUL
                 break
-            
+
             # LF alone (some clients)
             if b == 10:
                 break
-            
+
             # Regular character
             if len(buf) < _MAX_LINE:
                 buf.append(b)
                 if self.echo_on:
                     self.writer.write(bytes([b]))
-        
+
         await self.writer.drain()
         return buf.decode("utf-8", errors="replace")
 

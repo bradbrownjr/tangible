@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from tangible.importers.csv_importer import CSVImporter
 
-
 # ---------------------------------------------------------------------------
 # Shared columns present in every CLZ CSV export
 # ---------------------------------------------------------------------------

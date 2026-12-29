@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-async def create_telnet_server(settings: "Settings") -> asyncio.Server:
+async def create_telnet_server(settings: Settings) -> asyncio.Server:
     """Create and start the telnet server."""
     handler = _make_handler(settings)
     return await asyncio.start_server(
@@ -25,12 +25,12 @@ async def create_telnet_server(settings: "Settings") -> asyncio.Server:
     )
 
 
-def _make_handler(settings: "Settings"):
+def _make_handler(settings: Settings):
     """Factory for per-connection telnet handlers."""
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         ip = str(peer[0]) if peer else "unknown"
-        
+
         engine = get_engine()
         session = TelnetSession(reader, writer, ip, settings, engine)
         try:

@@ -20,7 +20,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from tangible.retro.command_router import CommandExit
@@ -39,7 +39,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -55,7 +55,7 @@ def _auth_filter(user, Collection):
 # Public entry point
 # ---------------------------------------------------------------------------
 
-async def shopping_menu(session: "TelnetSession") -> None:
+async def shopping_menu(session: TelnetSession) -> None:
     """Main shopping submenu."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -87,7 +87,7 @@ async def shopping_menu(session: "TelnetSession") -> None:
 # List browsing
 # ---------------------------------------------------------------------------
 
-async def _shopping_list(session: "TelnetSession") -> None:
+async def _shopping_list(session: TelnetSession) -> None:
     """Browse unpurchased shopping items across all accessible collections."""
     from tangible.models.collection import Collection
     from tangible.models.shopping import ShoppingItem
@@ -171,7 +171,7 @@ async def _shopping_list(session: "TelnetSession") -> None:
 
 
 async def _shopping_detail(
-    session: "TelnetSession", item_id: str, user_id: str
+    session: TelnetSession, item_id: str, user_id: str
 ) -> None:
     """Show detail for one shopping item. BUY marks it purchased."""
     from tangible.models.shopping import ShoppingItem

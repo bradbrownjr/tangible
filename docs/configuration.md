@@ -124,7 +124,7 @@ Per-provider (replace `<NAME>`, e.g. `AUTHENTIK`, `GOOGLE`):
 | Variable                   | Default       |
 | -------------------------- | ------------- |
 | `TANGIBLE_RATE_LIMIT_LOGIN`   | `5/minute`    |
-| `TANGIBLE_RATE_LIMIT_API`     | `120/minute`  |
+| `TANGIBLE_RATE_LIMIT_API`     | `300/minute`  |
 | `TANGIBLE_API_TOKEN_TTL_DAYS` | `0` (never)   |
 
 ## SMTP (optional, future use)

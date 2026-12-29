@@ -17,11 +17,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import urllib.parse
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session as DBSession, sessionmaker
+from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.orm import sessionmaker
 
 from tangible.db import get_engine
 
@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 _MAX_SELECTOR_BYTES = 4096
 
 
-async def create_gopher_server(settings: "Settings") -> asyncio.Server:
+async def create_gopher_server(settings: Settings) -> asyncio.Server:
     handler = _make_handler(settings)
     return await asyncio.start_server(
         handler,
@@ -42,7 +42,7 @@ async def create_gopher_server(settings: "Settings") -> asyncio.Server:
     )
 
 
-def _make_handler(settings: "Settings"):
+def _make_handler(settings: Settings):
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         ip = str(peer[0]) if peer else "unknown"
@@ -51,7 +51,7 @@ def _make_handler(settings: "Settings"):
             selector = raw.decode("ascii", errors="replace").rstrip("\r\n")
             await _dispatch(writer, selector, settings)
             await writer.drain()
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
         except Exception:
             log.exception("Gopher handler error from %s", ip)
@@ -96,7 +96,7 @@ def _not_found(host: str, port: int) -> str:
 async def _dispatch(
     writer: asyncio.StreamWriter,
     selector: str,
-    settings: "Settings",
+    settings: Settings,
 ) -> None:
     host = settings.retro_gopher_host
     port = settings.retro_gopher_port
@@ -278,10 +278,9 @@ def _doc_item(db: DBSession, item_id: str, host: str, port: int) -> str:
 # Photo serving
 # ---------------------------------------------------------------------------
 
-def _serve_photo(db: DBSession, item_id: str, settings: "Settings") -> bytes | None:
-    from tangible.models.photo import Photo
+def _serve_photo(db: DBSession, item_id: str, settings: Settings) -> bytes | None:
     from tangible.models.item import Item
-    from tangible.models.collection import Collection
+    from tangible.models.photo import Photo
     from tangible.retro.html_gen import photo_to_gif
 
     item = db.get(Item, item_id)

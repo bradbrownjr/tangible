@@ -42,7 +42,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -58,7 +58,7 @@ def _auth_filter(user, Collection):
 # Public entry point
 # ---------------------------------------------------------------------------
 
-async def receiving_menu(session: "TelnetSession") -> None:
+async def receiving_menu(session: TelnetSession) -> None:
     """Main receiving submenu."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -91,7 +91,7 @@ async def receiving_menu(session: "TelnetSession") -> None:
 # ADD flow
 # ---------------------------------------------------------------------------
 
-async def _add_item(session: "TelnetSession") -> None:
+async def _add_item(session: TelnetSession) -> None:
     """Interactively gather item fields and commit to DB.
 
     Loops back to a fresh ADD prompt after a successful commit so the
@@ -257,7 +257,7 @@ async def _add_item(session: "TelnetSession") -> None:
             identifiers["barcode"] = barcode
         # Surface template barcode-like fields into identifiers too
         for key in ("barcode", "isbn", "upc"):
-            if key in attrs and attrs[key]:
+            if attrs.get(key):
                 identifiers[key] = attrs[key]
 
         new_item = Item(
@@ -289,7 +289,7 @@ async def _add_item(session: "TelnetSession") -> None:
 # ---------------------------------------------------------------------------
 
 async def _pick_collection(
-    session: "TelnetSession",
+    session: TelnetSession,
     colls: list,
 ) -> str | None:
     """Show a numbered list of collections; return the chosen ID or None."""
@@ -338,7 +338,7 @@ async def _pick_collection(
             return slice_[idx].id
 
 
-async def _pick_template(session: "TelnetSession", templates: list) -> Any | None:
+async def _pick_template(session: TelnetSession, templates: list) -> Any | None:
     """Short curated picker for 2+ templates. Returns template object or None."""
     screen = Screen(operator=session.username or "")
     screen.title = "RECEIVING — ITEM TYPE"
@@ -365,7 +365,7 @@ async def _pick_template(session: "TelnetSession", templates: list) -> Any | Non
 
 
 async def _prompt_template_fields(
-    session: "TelnetSession",
+    session: TelnetSession,
     fields: list[dict],
     tmpl_name: str,
 ) -> dict[str, Any] | None:
@@ -400,7 +400,7 @@ async def _prompt_template_fields(
             return None
 
         # '' (empty string) means the user pressed Enter to skip
-        if val == "" or val is False and not required:
+        if val == "" or (val is False and not required):
             # Store False for boolean fields even when skipped? No — skip means omit.
             # But if required boolean, False is a valid answer.
             pass
@@ -411,7 +411,7 @@ async def _prompt_template_fields(
 
 
 async def _prompt_select(
-    session: "TelnetSession",
+    session: TelnetSession,
     label: str,
     options: list[str],
     required: bool,
@@ -442,7 +442,7 @@ async def _prompt_select(
             return options[idx]
 
 
-async def _prompt_boolean(session: "TelnetSession", label: str) -> Any | None:
+async def _prompt_boolean(session: TelnetSession, label: str) -> Any | None:
     """Y/N prompt. Returns True, False, '' (skip), or None (cancel)."""
     await session.transport.write(f"   {label} (Y/N, Enter=skip) ===> ")
     raw = (await _readline(session)).strip().upper()
@@ -458,7 +458,7 @@ async def _prompt_boolean(session: "TelnetSession", label: str) -> Any | None:
 
 
 async def _prompt_number(
-    session: "TelnetSession",
+    session: TelnetSession,
     label: str,
     required: bool,
 ) -> Any | None:
@@ -482,7 +482,7 @@ async def _prompt_number(
 
 
 async def _prompt_date_field(
-    session: "TelnetSession",
+    session: TelnetSession,
     label: str,
     required: bool,
 ) -> Any | None:
@@ -502,7 +502,7 @@ async def _prompt_date_field(
 
 
 async def _prompt_required(
-    session: "TelnetSession",
+    session: TelnetSession,
     prompt: str,
     hint: str = "",
 ) -> str | None:
@@ -520,7 +520,7 @@ async def _prompt_required(
 
 
 async def _prompt_optional(
-    session: "TelnetSession",
+    session: TelnetSession,
     prompt: str,
 ) -> str | None:
     """Prompt for an optional field. Returns '' on skip (Enter), None on 0/BACK."""
@@ -532,7 +532,7 @@ async def _prompt_optional(
 
 
 async def _confirm_screen(
-    session: "TelnetSession",
+    session: TelnetSession,
     *,
     coll_name: str,
     tmpl_name: str,
@@ -589,7 +589,7 @@ async def _confirm_screen(
     return None
 
 
-async def _success_screen(session: "TelnetSession", title: str, item_id: str) -> None:
+async def _success_screen(session: TelnetSession, title: str, item_id: str) -> None:
     """Show a brief success confirmation, then drop back to ADD prompt."""
     screen = Screen(operator=session.username or "")
     screen.title = "RECEIVING — ITEM ADDED"
@@ -611,7 +611,7 @@ async def _success_screen(session: "TelnetSession", title: str, item_id: str) ->
     # anything else (including Enter) → fall through, loop continues
 
 
-async def _error_screen(session: "TelnetSession", msg: str) -> None:
+async def _error_screen(session: TelnetSession, msg: str) -> None:
     screen = Screen(operator=session.username or "")
     screen.title = "RECEIVING — ERROR"
     screen.add_rows(["", f"   ERROR: {msg}", ""])

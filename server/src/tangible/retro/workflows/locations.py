@@ -34,7 +34,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -50,7 +50,7 @@ def _auth_filter(user, Collection):
 # Public entry point
 # ---------------------------------------------------------------------------
 
-async def locations_menu(session: "TelnetSession") -> None:
+async def locations_menu(session: TelnetSession) -> None:
     """Main locations submenu."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -82,7 +82,7 @@ async def locations_menu(session: "TelnetSession") -> None:
 # Location browse
 # ---------------------------------------------------------------------------
 
-async def _browse_locations(session: "TelnetSession") -> None:
+async def _browse_locations(session: TelnetSession) -> None:
     """Show a flat list of all locations across accessible collections."""
     from tangible.models.collection import Collection
     from tangible.models.location import Location
@@ -158,7 +158,7 @@ async def _browse_locations(session: "TelnetSession") -> None:
 
 
 async def _location_contents(
-    session: "TelnetSession", location_id: str, user_id: str
+    session: TelnetSession, location_id: str, user_id: str
 ) -> None:
     """Show all items stored at a given location, paginated."""
     from tangible.models.collection import Collection

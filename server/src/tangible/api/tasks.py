@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -22,7 +21,12 @@ from tangible.models import (
     StandaloneTask,
     User,
 )
-from tangible.schemas import ScoreboardEntry, StandaloneTaskCreate, StandaloneTaskRead, StandaloneTaskUpdate
+from tangible.schemas import (
+    ScoreboardEntry,
+    StandaloneTaskCreate,
+    StandaloneTaskRead,
+    StandaloneTaskUpdate,
+)
 from tangible.schemas.maintenance import _compute_achievements
 
 router = APIRouter(tags=["tasks"])

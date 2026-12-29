@@ -7,7 +7,8 @@ Routes to appropriate handler functions based on context.
 from __future__ import annotations
 
 import logging
-from typing import Callable, TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from tangible.retro.session import TelnetSession
@@ -21,10 +22,10 @@ class CommandRouter:
     def __init__(self):
         # Routes: dict mapping command string to handler function
         self.routes: dict[str, Callable] = {}
-        
+
         # Context-sensitive command aliases (e.g., "ITEM" -> "I" in inventory context)
         self.aliases: dict[str, str] = {}
-        
+
         # Commands that apply globally (MENU, BACK, QUIT, HELP)
         self.global_commands = {"MENU": self._handle_menu, "BACK": self._handle_back, "QUIT": self._handle_quit, "HELP": self._handle_help, "0": self._handle_main_menu}
 
@@ -47,25 +48,25 @@ class CommandRouter:
         Raises: CommandExit for menu/back/quit operations.
         """
         cmd = command.strip().upper()
-        
+
         if not cmd:
             return False
-        
+
         # Resolve aliases
         if cmd in self.aliases:
             cmd = self.aliases[cmd]
-        
+
         # Try global commands first
         if cmd in self.global_commands:
             await self.global_commands[cmd](session)
             return True
-        
+
         # Try registered routes
         if cmd in self.routes:
             handler = self.routes[cmd]
             await handler(session)
             return True
-        
+
         return False
 
     async def _handle_menu(self, session: TelnetSession) -> None:
@@ -84,7 +85,7 @@ class CommandRouter:
         """Shorthand for MENU (0 = main menu)."""
         raise CommandExit("menu")
 
-    async def _handle_help(self, session: "TelnetSession") -> None:
+    async def _handle_help(self, session: TelnetSession) -> None:
         """Show help (TBD)."""
         pass
 

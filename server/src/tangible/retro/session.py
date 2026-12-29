@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING
 from sqlalchemy.orm import sessionmaker
 
 from tangible import __version__
-from tangible.retro.command_router import CommandRouter, CommandExit
+from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
 from tangible.retro.telnet_transport import TelnetTransport
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
+
     from tangible.config import Settings
 
 log = logging.getLogger(__name__)
@@ -40,15 +41,15 @@ class TelnetSession:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         ip: str,
-        settings: "Settings",
-        engine: "Engine",
+        settings: Settings,
+        engine: Engine,
     ) -> None:
         self.reader = reader
         self.writer = writer
         self.ip = ip
         self.settings = settings
         self.engine = engine
-        
+
         self.transport = TelnetTransport(reader, writer, idle_timeout=_IDLE_TIMEOUT_SECONDS)
 
         self.username: str | None = None
@@ -67,7 +68,7 @@ class TelnetSession:
         with Session() as db:
             from tangible.retro.ban_service import is_banned
             ban = is_banned(db, self.ip, "telnet")
-        
+
         if ban is True:
             await self.transport.writeln("*** ACCESS DENIED — CONTACT ADMINISTRATOR ***")
             return
@@ -81,7 +82,7 @@ class TelnetSession:
             authenticated = await self._login()
             if not authenticated:
                 return
-            
+
             try:
                 await self._main_loop()
                 return
@@ -97,10 +98,9 @@ class TelnetSession:
 
     async def _login(self) -> bool:
         """Authenticate user (3 attempts, enforce ban service rate limiting)."""
-        from tangible.models.user import User
+
         from tangible.retro.auth import authenticate
         from tangible.retro.ban_service import record_attempt
-        from sqlalchemy import select
 
         await self.transport.write(self._login_screen())
 
@@ -141,7 +141,7 @@ class TelnetSession:
                 else:
                     ban_result = record_attempt(db, self.ip, "telnet", success=False)
                     remaining = _LOGIN_ATTEMPTS - attempt - 1
-                    
+
                     if ban_result is not None:
                         if ban_result is True:
                             await self.transport.writeln("\r\n   *** TOO MANY FAILURES — ACCESS PERMANENTLY BLOCKED ***")
@@ -149,7 +149,7 @@ class TelnetSession:
                             wait = max(0, int((ban_result - datetime.utcnow()).total_seconds()))
                             await self.transport.writeln(f"\r\n   *** TOO MANY FAILURES — BLOCKED FOR {wait} SECONDS ***")
                         return False
-                    
+
                     if remaining > 0:
                         await self.transport.writeln(f"\r\n   INVALID LOGIN. {remaining} ATTEMPT(S) REMAINING.")
                     else:
@@ -163,8 +163,9 @@ class TelnetSession:
 
     async def _main_loop(self) -> None:
         """Main menu dispatcher — task-area routing."""
-        from tangible.models.user import User
         from sqlalchemy import select
+
+        from tangible.models.user import User
 
         Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
         with Session() as db:

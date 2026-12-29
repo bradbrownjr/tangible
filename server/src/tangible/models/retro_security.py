@@ -8,7 +8,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tangible.db import Base
-from tangible.models.base import TimestampMixin, ULIDPrimaryKey, ulid_str, utcnow
+from tangible.models.base import ulid_str, utcnow
 
 
 class RetroLoginAttempt(Base):

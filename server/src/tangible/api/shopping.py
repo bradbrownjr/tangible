@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
 
+from tangible.api.item_templates import _do_scaffold
 from tangible.auth.deps import AuthContext, collection_role, require_user
 from tangible.db import get_session
 from tangible.models import (
@@ -55,7 +56,6 @@ from tangible.schemas import (
     UserListTypeRead,
     UserListTypeUpdate,
 )
-from tangible.api.item_templates import _do_scaffold
 from tangible.services import audit
 from tangible.services.categories import resolve_slug
 

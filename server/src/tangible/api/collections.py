@@ -437,7 +437,7 @@ async def collection_events(
                 try:
                     payload = await asyncio.wait_for(queue.get(), timeout=25)
                     yield f"data: {payload}\n\n"
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     # Send a keep-alive comment so proxies don't close the connection.
                     yield ": keep-alive\n\n"
         finally:

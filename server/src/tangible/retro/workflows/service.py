@@ -32,7 +32,7 @@ def _idle_check(exc: Exception) -> None:
     raise _IdleTimeout() from exc
 
 
-async def _readline(session: "TelnetSession") -> str:
+async def _readline(session: TelnetSession) -> str:
     try:
         return await session.transport.readline()
     except (TimeoutError, ConnectionResetError) as exc:
@@ -60,7 +60,7 @@ def _due_label(due_at: datetime | None, now: datetime) -> str:
 # Entry point
 # ---------------------------------------------------------------------------
 
-async def service_desk_menu(session: "TelnetSession") -> None:
+async def service_desk_menu(session: TelnetSession) -> None:
     """Service desk: CHORE / MAINT dispatch."""
     while True:
         screen = Screen(operator=session.username or "")
@@ -93,7 +93,7 @@ async def service_desk_menu(session: "TelnetSession") -> None:
 # CHORE — recurring chore list and completion
 # ---------------------------------------------------------------------------
 
-async def _chore_list(session: "TelnetSession") -> None:
+async def _chore_list(session: TelnetSession) -> None:
     """Show due/overdue chores, allow select → complete."""
     from tangible.models.collection import Collection
     from tangible.models.maintenance import Chore
@@ -211,10 +211,10 @@ async def _chore_list(session: "TelnetSession") -> None:
                         now = datetime.now(UTC)
 
 
-async def _chore_detail(session: "TelnetSession", chore_id: str) -> bool:
+async def _chore_detail(session: TelnetSession, chore_id: str) -> bool:
     """Show chore detail and offer COMPLETE. Returns True if completed."""
-    from tangible.models.maintenance import Chore, ChoreCompletion
     from tangible.models.base import ulid_str
+    from tangible.models.maintenance import Chore, ChoreCompletion
 
     Session = sessionmaker(bind=session.engine, autoflush=False, autocommit=False, future=True)
     now = datetime.now(UTC)
@@ -318,7 +318,7 @@ async def _chore_detail(session: "TelnetSession", chore_id: str) -> bool:
 # MAINT — item maintenance task list and completion
 # ---------------------------------------------------------------------------
 
-async def _maint_list(session: "TelnetSession") -> None:
+async def _maint_list(session: TelnetSession) -> None:
     """Show due/overdue maintenance tasks across user-accessible items."""
     from tangible.models.collection import Collection
     from tangible.models.item import Item
@@ -430,11 +430,11 @@ async def _maint_list(session: "TelnetSession") -> None:
                         now = datetime.now(UTC)
 
 
-async def _maint_detail(session: "TelnetSession", task_id: str) -> bool:
+async def _maint_detail(session: TelnetSession, task_id: str) -> bool:
     """Show maintenance task detail and offer COMPLETE. Returns True if completed."""
+    from tangible.models.base import ulid_str
     from tangible.models.item import Item
     from tangible.models.maintenance import MaintenanceCompletion, MaintenanceTask
-    from tangible.models.base import ulid_str
 
     Session = sessionmaker(bind=session.engine, autoflush=False, autocommit=False, future=True)
     now = datetime.now(UTC)
