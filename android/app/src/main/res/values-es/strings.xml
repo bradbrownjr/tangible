@@ -38,6 +38,11 @@
     <string name="msg_connected_successfully">Conexión exitosa</string>
     <string name="msg_connection_failed">Error de conexión</string>
     <string name="msg_login_failed">Error al iniciar sesión</string>
+    <string name="two_factor_prompt">Ingrese el código de 6 dígitos de su aplicación de autenticación, o un código de respaldo.</string>
+    <string name="two_factor_code">Código de autenticación</string>
+    <string name="two_factor_verify">Verificar</string>
+    <string name="msg_code_wrong">Ese código no funcionó. Inténtelo de nuevo.</string>
+    <string name="msg_code_expired">Tardó demasiado. Inicie sesión de nuevo.</string>
 
     <!-- Collections list -->
     <string name="collections">Colecciones</string>

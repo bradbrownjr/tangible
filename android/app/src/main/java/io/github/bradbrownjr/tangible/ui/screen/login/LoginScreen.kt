@@ -1,5 +1,6 @@
 package io.github.bradbrownjr.tangible.ui.screen.login
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.bradbrownjr.tangible.R
+import io.github.bradbrownjr.tangible.data.auth.CodeRejectedException
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
 import io.github.bradbrownjr.tangible.data.repo.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +70,9 @@ data class LoginUi(
     val testBusy: Boolean = false,
     val testResult: String? = null,
     val testOk: Boolean = false,
+    /** Set while waiting for a two-factor code. */
+    val ticket: String? = null,
+    val code: String = "",
 )
 
 @HiltViewModel
@@ -115,12 +120,38 @@ class LoginViewModel @Inject constructor(
         _state.value = s.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                auth.login(serverUrl = s.baseUrl, username = s.username, password = s.password)
-                _state.value = _state.value.copy(busy = false, done = true)
+                val ticket = auth.login(serverUrl = s.baseUrl, username = s.username, password = s.password)
+                _state.value = _state.value.copy(busy = false, done = ticket == null, ticket = ticket, code = "")
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(busy = false, error = t.message ?: context.getString(R.string.msg_login_failed))
             }
         }
+    }
+
+    fun submitCode() {
+        val s = _state.value
+        val ticket = s.ticket ?: return
+        if (s.busy || s.code.isBlank()) return
+        _state.value = s.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                auth.confirmCode(serverUrl = s.baseUrl, username = s.username, ticket = ticket, code = s.code)
+                _state.value = _state.value.copy(busy = false, done = true)
+            } catch (e: CodeRejectedException) {
+                _state.value = if (e.startOver) {
+                    _state.value.copy(busy = false, ticket = null, code = "", error = context.getString(R.string.msg_code_expired))
+                } else {
+                    _state.value.copy(busy = false, code = "", error = context.getString(R.string.msg_code_wrong))
+                }
+            } catch (t: Throwable) {
+                _state.value = _state.value.copy(busy = false, error = t.message ?: context.getString(R.string.msg_login_failed))
+            }
+        }
+    }
+
+    fun backToPassword() {
+        if (_state.value.busy) return
+        _state.value = _state.value.copy(ticket = null, code = "", error = null)
     }
 }
 
@@ -175,6 +206,11 @@ fun LoginScreen(onLoggedIn: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
     ) {
         Text("Tangible", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(24.dp))
+
+        if (s.ticket != null) {
+            CodeStep(s, vm)
+            return@Column
+        }
 
         OutlinedTextField(
             value = s.baseUrl,
@@ -261,5 +297,53 @@ fun LoginScreen(onLoggedIn: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
             Spacer(Modifier.height(12.dp))
             Text(s.error!!, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+/** Second step of signing in, for accounts that use two-factor. */
+@Composable
+private fun CodeStep(s: LoginUi, vm: LoginViewModel) {
+    BackHandler { vm.backToPassword() }
+    val codeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { codeFocus.requestFocus() }
+
+    Text(stringResource(R.string.two_factor_prompt), style = MaterialTheme.typography.bodyMedium)
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = s.code,
+        onValueChange = { v -> vm.update { copy(code = v) } },
+        label = { Text(stringResource(R.string.two_factor_code)) },
+        singleLine = true,
+        enabled = !s.busy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(codeFocus),
+        // Backup codes have letters, so not a number pad. The password keyboard
+        // shows digits and letters and leaves the text alone.
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { vm.submitCode() }),
+    )
+    Spacer(Modifier.height(16.dp))
+    if (s.busy) {
+        CircularProgressIndicator()
+    } else {
+        Button(
+            onClick = { vm.submitCode() },
+            enabled = s.code.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.two_factor_verify))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { vm.backToPassword() }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.cd_back))
+        }
+    }
+    if (s.error != null) {
+        Spacer(Modifier.height(12.dp))
+        Text(s.error, color = MaterialTheme.colorScheme.error)
     }
 }

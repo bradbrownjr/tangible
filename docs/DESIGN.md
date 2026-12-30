@@ -226,7 +226,7 @@ tracked TODO with the file path).
 | Concept | Web route | Android screen | Notes |
 | --- | --- | --- | --- |
 | Home | `/` | `screen/home/HomeTabScreen.kt` | |
-| Auth — login | `/login` | `screen/login/LoginScreen.kt` | |
+| Auth — login | `/login` | `screen/login/LoginScreen.kt` | Accounts with two-factor get a second step that replaces the form: prompt, code field, Verify, Back |
 | Auth — register | `/register` | (web-only) | Android piggybacks login flow |
 | Collections home | `/collections` | `screen/collections/CollectionsTabsScreen.kt` | Canonical index reference |
 | Collection detail | `/collections/[id]` | `screen/collections/CollectionListScreen.kt` | Canonical detail reference |

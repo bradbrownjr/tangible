@@ -8,6 +8,7 @@ import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
 import io.github.bradbrownjr.tangible.data.remote.RestockRequest
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
 import retrofit2.HttpException
 import java.io.IOException
 import java.time.Instant
@@ -107,13 +108,6 @@ class MutationDrainer @Inject constructor(
      */
     private fun refusedByTangible(e: HttpException): Boolean {
         if (e.code() !in 400..499 || e.code() == 408 || e.code() == 429) return false
-        val body = try {
-            e.response()?.errorBody()?.string()
-        } catch (_: IOException) {
-            null
-        }
-        return runCatching {
-            moshi.adapter(Map::class.java).fromJson(body.orEmpty())?.containsKey("detail") == true
-        }.getOrDefault(false)
+        return e.tangibleDetail(moshi) != null
     }
 }

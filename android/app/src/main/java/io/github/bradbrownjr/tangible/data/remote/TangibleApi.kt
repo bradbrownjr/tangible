@@ -17,7 +17,10 @@ interface TangibleApi {
 
     // --- Auth ---
     @POST("auth/login")
-    suspend fun login(@Body body: LoginRequest): SessionInfoDto
+    suspend fun login(@Body body: LoginRequest): LoginResponse
+
+    @POST("auth/totp/confirm-login")
+    suspend fun confirmTotpLogin(@Body body: TotpLoginRequest): SessionInfoDto
 
     @GET("auth/me")
     suspend fun me(): UserDto

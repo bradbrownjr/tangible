@@ -13,6 +13,9 @@ looking up ISBNs, or typing a title directly.
 1. Open Tangible. You will see a **Login** screen.
 2. Enter your **Server URL** (e.g. `https://tangible.example.com`).
 3. Enter your **username** and **password**, then tap **Sign in**.
+4. If your account uses two-factor sign-in, enter the 6-digit code from your
+   authenticator app, or a backup code, and tap **Verify**. You have five
+   minutes before you need to enter your password again.
 
 The app validates the connection and saves the URL for future sessions. If
 you see a "tangible.invalid" error, the URL field may be empty — go back and
@@ -162,7 +165,7 @@ The app checks for alerts within your configured lead time once per day in the b
 Access Settings from the hamburger menu on the Collections screen.
 
 - **Server URL** — the address of your Tangible server.
-- **Test connection** — pings the server and reports the result.
+- **Test connection** — checks that Tangible is working at the server address.
 - **Notifications** — per-kind toggle for **App** push notifications. Enable or disable each alert kind (maintenance, chores, expiry, etc.) independently. The toggle here controls whether the daily background job posts a notification for that kind; web browser and email channels are managed in the web settings.
 - **Sign out** — clears your session.
 

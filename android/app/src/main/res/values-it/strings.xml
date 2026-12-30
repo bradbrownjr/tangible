@@ -38,6 +38,11 @@
     <string name="msg_connected_successfully">Connessione riuscita</string>
     <string name="msg_connection_failed">Connessione fallita</string>
     <string name="msg_login_failed">Accesso fallito</string>
+    <string name="two_factor_prompt">Inserisci il codice a 6 cifre dall\'app di autenticazione o un codice di backup.</string>
+    <string name="two_factor_code">Codice di autenticazione</string>
+    <string name="two_factor_verify">Verifica</string>
+    <string name="msg_code_wrong">Il codice non ha funzionato. Riprova.</string>
+    <string name="msg_code_expired">Tempo scaduto. Accedi di nuovo.</string>
 
     <!-- Collections list -->
     <string name="collections">Collezioni</string>

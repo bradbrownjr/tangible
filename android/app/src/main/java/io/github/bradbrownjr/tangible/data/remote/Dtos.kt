@@ -33,6 +33,13 @@ data class PatchMeRequest(
 @JsonClass(generateAdapter = true)
 data class SessionInfoDto(val user: UserDto, val expires_at: String)
 
+/** Reply to a password sign-in: a session, or a ticket when a two-factor code is needed. */
+@JsonClass(generateAdapter = true)
+data class LoginResponse(val totp_required: Boolean = false, val ticket: String? = null)
+
+@JsonClass(generateAdapter = true)
+data class TotpLoginRequest(val ticket: String, val code: String)
+
 @JsonClass(generateAdapter = true)
 data class CollectionDto(
     val id: String,

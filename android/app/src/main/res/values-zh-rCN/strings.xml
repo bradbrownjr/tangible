@@ -38,6 +38,11 @@
     <string name="msg_connected_successfully">连接成功</string>
     <string name="msg_connection_failed">连接失败</string>
     <string name="msg_login_failed">登录失败</string>
+    <string name="two_factor_prompt">请输入认证应用中的6位验证码，或备用码。</string>
+    <string name="two_factor_code">认证码</string>
+    <string name="two_factor_verify">验证</string>
+    <string name="msg_code_wrong">验证码无效，请重试。</string>
+    <string name="msg_code_expired">已超时，请重新登录。</string>
 
     <!-- Collections list -->
     <string name="collections">藏品</string>

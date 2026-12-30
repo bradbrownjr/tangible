@@ -331,6 +331,19 @@ The retro HTTP and telnet servers read the database directly, so nothing in
 call `can_view` or `can_edit` from `retro/access.py`. `table_row()` escapes
 every cell unless it is `Markup`; build links with `link()`.
 
+### `settings.secret_key` is None on a default install
+
+It only holds a key the operator set. Anything that signs data must call
+`load_or_create_secret_key(settings.secret_key, settings.config_dir)`. Using the
+setting directly broke two-factor sign-in on every default install.
+
+### Android sign-in must not use the shared HTTP client as it is
+
+`BaseUrlInterceptor` sends every request to the saved server. `SignInClient`
+removes it (and `AuthInterceptor`), because the user may be typing another
+address. The app tells a wrong code from an expired ticket by the server's
+`"Invalid TOTP code"` text; `test_totp.py` and `SignInClientTest` pin it.
+
 ### Queued Android changes must survive anything but a real refusal
 
 `MutationDrainer` drops a queued change only when the server accepted it, or
@@ -590,7 +603,7 @@ the affected file column is preserved.**
 | Local auth (register, login, password) | `server/src/tangible/api/auth.py`, `auth/service.py`, `auth/passwords.py` | `register`, `login`, `Argon2`, `create_user` |
 | API tokens (CLI / mobile) | `server/src/tangible/api/auth.py` | `POST/GET/DELETE /auth/tokens`, `create_token` |
 | Sessions / cookie auth | `server/src/tangible/auth/session.py`, `api/auth.py` | `SessionInfoDto`, cookie name from settings |
-| TOTP 2FA | `server/src/tangible/api/auth.py`, `models/user.py`, `alembic/versions/0033_totp.py`, `web/src/routes/settings/+page.svelte`, `web/src/routes/login/+page.svelte` | `totp_enabled`, `totp_secret`, `totp_backup_codes`, `POST /auth/totp/setup`, `POST /auth/totp/verify`, `DELETE /auth/totp`, `POST /auth/totp/confirm-login` |
+| TOTP 2FA | `server/src/tangible/api/auth.py`, `models/user.py`, `alembic/versions/0033_totp.py`, `web/src/routes/settings/+page.svelte`, `web/src/routes/login/+page.svelte`, android `data/auth/SignInClient.kt`, `ui/screen/login/LoginScreen.kt` | `totp_enabled`, `totp_secret`, `totp_backup_codes`, `POST /auth/totp/setup`, `POST /auth/totp/verify`, `DELETE /auth/totp`, `POST /auth/totp/confirm-login` |
 | Account export + deletion | `server/src/tangible/api/auth.py` | `GET /auth/me/export`, `DELETE /auth/me`, `AccountDeleteRequest` |
 | Collections CRUD | `server/src/tangible/api/collections.py`, `models/collection.py` | `GET/POST/PATCH/DELETE /collections` |
 | Items CRUD + filtering | `server/src/tangible/api/items.py`, `models/item.py` | `GET/POST/PATCH/DELETE /items`, `?search`, `?type` |
