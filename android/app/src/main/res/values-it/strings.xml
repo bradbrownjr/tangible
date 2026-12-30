@@ -43,6 +43,7 @@
     <string name="two_factor_verify">Verifica</string>
     <string name="msg_code_wrong">Il codice non ha funzionato. Riprova.</string>
     <string name="msg_code_expired">Tempo scaduto. Accedi di nuovo.</string>
+    <string name="msg_two_factor_setup_required">Questo server richiede l’accesso a due fattori. Attivalo prima nell’app web, in Impostazioni, Sicurezza.</string>
 
     <!-- Collections list -->
     <string name="collections">Collezioni</string>

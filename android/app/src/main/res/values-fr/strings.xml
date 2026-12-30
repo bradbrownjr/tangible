@@ -43,6 +43,7 @@
     <string name="two_factor_verify">Vérifier</string>
     <string name="msg_code_wrong">Ce code n’a pas fonctionné. Réessayez.</string>
     <string name="msg_code_expired">Le délai est dépassé. Reconnectez-vous.</string>
+    <string name="msg_two_factor_setup_required">Ce serveur exige la connexion à deux facteurs. Activez-la d’abord dans l’application web, sous Paramètres, Sécurité.</string>
 
     <!-- Collections list -->
     <string name="collections">Collections</string>

@@ -29,6 +29,9 @@ sealed interface SignInStep {
 /** The two-factor code was refused. [startOver] means the password step has to be repeated. */
 class CodeRejectedException(val startOver: Boolean) : Exception()
 
+/** The server requires two-factor, and this account has not set it up yet. */
+class TwoFactorSetupRequiredException : Exception()
+
 /**
  * Talks to the server address the user typed, before there is a session.
  *
@@ -87,6 +90,11 @@ class SignInClient @Inject constructor(
     private fun apiWithCookies(base: String): TangibleApi =
         NetworkModule.apiFor(base, moshi, client.newBuilder().cookieJar(JavaNetCookieJar(CookieManager())).build())
 
-    private suspend fun createToken(api: TangibleApi, deviceName: String): String =
+    private suspend fun createToken(api: TangibleApi, deviceName: String): String = try {
         api.createToken(deviceName).token ?: error("Server did not return a token value")
+    } catch (e: HttpException) {
+        // Right after signing in, the only thing Tangible refuses this for.
+        if (e.code() == 403 && e.tangibleDetail(moshi) != null) throw TwoFactorSetupRequiredException()
+        throw e
+    }
 }

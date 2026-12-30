@@ -43,6 +43,7 @@
     <string name="two_factor_verify">Bestätigen</string>
     <string name="msg_code_wrong">Dieser Code hat nicht funktioniert. Versuchen Sie es erneut.</string>
     <string name="msg_code_expired">Das hat zu lange gedauert. Melden Sie sich erneut an.</string>
+    <string name="msg_two_factor_setup_required">Dieser Server verlangt die Zwei-Faktor-Anmeldung. Richten Sie sie zuerst in der Web-App unter Einstellungen, Sicherheit ein.</string>
 
     <!-- Collections list -->
     <string name="collections">Sammlungen</string>

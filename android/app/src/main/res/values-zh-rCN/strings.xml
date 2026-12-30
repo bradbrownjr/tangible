@@ -43,6 +43,7 @@
     <string name="two_factor_verify">验证</string>
     <string name="msg_code_wrong">验证码无效，请重试。</string>
     <string name="msg_code_expired">已超时，请重新登录。</string>
+    <string name="msg_two_factor_setup_required">此服务器要求双重验证。请先在网页版的“设置”>“安全”中进行设置。</string>
 
     <!-- Collections list -->
     <string name="collections">藏品</string>

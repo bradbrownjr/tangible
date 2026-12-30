@@ -54,6 +54,19 @@ class SignInClientTest {
         assertEquals("s=abc", server.takeRequest().getHeader("Cookie"))
     }
 
+    @Test fun `account that must set up two-factor first is told so`() {
+        reply(200, session, cookie = "s=abc")
+        reply(403, "{\"detail\":\"Two-factor sign-in is required.\"}")
+        assertThrows(TwoFactorSetupRequiredException::class.java) {
+            runBlocking { client.signIn(base, "alice", "pw", "phone") }
+        }
+        reply(200, session, cookie = "s=abc")
+        reply(403, "<html>blocked by a proxy</html>")
+        assertThrows(HttpException::class.java) {
+            runBlocking { client.signIn(base, "alice", "pw", "phone") }
+        }
+    }
+
     private fun rejected(code: Int, body: String): Boolean {
         reply(code, body)
         return assertThrows(CodeRejectedException::class.java) {

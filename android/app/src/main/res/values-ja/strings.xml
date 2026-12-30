@@ -43,6 +43,7 @@
     <string name="two_factor_verify">確認</string>
     <string name="msg_code_wrong">コードが正しくありません。もう一度お試しください。</string>
     <string name="msg_code_expired">時間切れです。もう一度サインインしてください。</string>
+    <string name="msg_two_factor_setup_required">このサーバーでは二要素認証が必要です。先にウェブアプリの「設定」の「セキュリティ」で設定してください。</string>
 
     <!-- Collections list -->
     <string name="collections">コレクション</string>

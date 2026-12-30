@@ -43,6 +43,7 @@
     <string name="two_factor_verify">Verificar</string>
     <string name="msg_code_wrong">Ese código no funcionó. Inténtelo de nuevo.</string>
     <string name="msg_code_expired">Tardó demasiado. Inicie sesión de nuevo.</string>
+    <string name="msg_two_factor_setup_required">Este servidor exige la verificación en dos pasos. Actívela primero en la aplicación web, en Configuración, Seguridad.</string>
 
     <!-- Collections list -->
     <string name="collections">Colecciones</string>

@@ -51,6 +51,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.auth.CodeRejectedException
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
+import io.github.bradbrownjr.tangible.data.auth.TwoFactorSetupRequiredException
 import io.github.bradbrownjr.tangible.data.repo.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -122,6 +123,8 @@ class LoginViewModel @Inject constructor(
             try {
                 val ticket = auth.login(serverUrl = s.baseUrl, username = s.username, password = s.password)
                 _state.value = _state.value.copy(busy = false, done = ticket == null, ticket = ticket, code = "")
+            } catch (e: TwoFactorSetupRequiredException) {
+                _state.value = _state.value.copy(busy = false, error = context.getString(R.string.msg_two_factor_setup_required))
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(busy = false, error = t.message ?: context.getString(R.string.msg_login_failed))
             }

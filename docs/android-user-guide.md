@@ -17,6 +17,9 @@ looking up ISBNs, or typing a title directly.
    authenticator app, or a backup code, and tap **Verify**. You have five
    minutes before you need to enter your password again.
 
+If the app says the server requires two-factor sign-in, set it up in the web app
+first, under **Settings → Security**, then sign in here.
+
 The app validates the connection and saves the URL for future sessions. If
 you see a "tangible.invalid" error, the URL field may be empty — go back and
 re-enter it.
