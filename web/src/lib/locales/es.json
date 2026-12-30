@@ -43,6 +43,7 @@
     "signing_in": "Iniciando sesión…",
     "username": "Nombre de usuario",
     "password": "Contraseña",
+    "password_length_hint": "Al menos {count} caracteres",
     "register": "Crear cuenta",
     "registering": "Creando…",
     "display_name": "Nombre completo",

@@ -331,6 +331,14 @@ The retro HTTP and telnet servers read the database directly, so nothing in
 call `can_view` or `can_edit` from `retro/access.py`. `table_row()` escapes
 every cell unless it is `Markup`; build links with `link()`.
 
+### Admin page settings are read through `effective_settings`
+
+Settings in `MANAGED_SETTINGS` (`services/site_settings.py`) can be changed on
+the admin page. Read them with `Depends(get_effective_settings)` or
+`effective_settings(db, settings)`. `get_settings()` only has the environment
+values, so using it makes the admin page do nothing. New number settings need
+`limits`, because a bad value now takes effect.
+
 ### `settings.secret_key` is None on a default install
 
 It only holds a key the operator set. Anything that signs data must call

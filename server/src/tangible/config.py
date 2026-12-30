@@ -128,7 +128,7 @@ class Settings(BaseSettings):
     session_cookie_secure: bool | None = None
     session_cookie_samesite: str = "lax"
     session_ttl_hours: int = 720
-    registration_enabled: bool = True
+    registration_enabled: bool = False
     password_min_length: int = 12
     require_2fa: bool = False
 

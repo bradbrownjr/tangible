@@ -20,8 +20,10 @@ from tangible.api.item_templates import validate_attrs
 from tangible.auth.deps import (
     AuthContext,
     collection_role,
+    get_effective_settings,
     require_user,
 )
+from tangible.config import Settings
 from tangible.db import get_session
 from tangible.models import (
     Category,
@@ -370,6 +372,7 @@ class AiPrefillResponse(BaseModel):
 @router.post("/ai-prefill", response_model=AiPrefillResponse)
 def ai_prefill(
     payload: AiPrefillRequest,
+    settings: Settings = Depends(get_effective_settings),
     auth: AuthContext = Depends(require_user),
 ) -> AiPrefillResponse:
     """Suggest item field values from a barcode.
@@ -386,7 +389,7 @@ def ai_prefill(
         return AiPrefillResponse()
 
     try:
-        results: list[ScrapeResult] = barcode_lookup(payload.barcode)
+        results: list[ScrapeResult] = barcode_lookup(payload.barcode, settings=settings)
     except Exception:
         return AiPrefillResponse()
 

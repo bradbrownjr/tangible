@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DBSession
 
-from tangible.auth.deps import AuthContext, require_user
-from tangible.config import Settings, get_settings
+from tangible.auth.deps import AuthContext, get_effective_settings, require_user
+from tangible.config import Settings
 from tangible.db import get_session
 from tangible.email import send_alert_digest
 from tangible.models.notification import NOTIFICATION_KINDS, NotificationPreference
@@ -110,7 +110,7 @@ def send_digest(
     background_tasks: BackgroundTasks,
     auth: AuthContext = Depends(require_user),
     db: DBSession = Depends(get_session),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> dict:
     """Trigger an immediate alert-digest email for the current user.
 
@@ -150,7 +150,7 @@ def send_digest(
     if not filtered:
         return {"queued": False, "reason": "no_alerts"}
 
-    username = auth.user.display_name or auth.user.user_identifier
+    username = auth.user.display_name or auth.user.username
     background_tasks.add_task(
         send_alert_digest,
         settings=settings,

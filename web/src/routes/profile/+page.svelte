@@ -1,6 +1,6 @@
 <script lang="ts">
     import { api, type User } from '#lib/api.ts';
-    import { me, refreshMe } from '#lib/session.ts';
+    import { me, publicConfig, refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
     import { Alert, Button, FormField } from '#lib/components/index.ts';
 
@@ -62,7 +62,7 @@
                     id="p"
                     type="password"
                     bind:value={password}
-                    minlength="12"
+                    minlength={$publicConfig?.password_min_length ?? 12}
                     autocomplete="new-password"
                 />
             </FormField>

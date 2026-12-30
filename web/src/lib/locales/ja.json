@@ -43,6 +43,7 @@
     "signing_in": "サインイン中…",
     "username": "ユーザー名",
     "password": "パスワード",
+    "password_length_hint": "{count}文字以上",
     "register": "アカウントを作成",
     "registering": "作成中…",
     "display_name": "フルネーム",

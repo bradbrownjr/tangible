@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
-from tangible.schemas.user import UserRead
+from tangible.schemas.user import MIN_PASSWORD_LENGTH, UserRead
 
 
 class LoginRequest(BaseModel):
@@ -17,7 +17,7 @@ class LoginRequest(BaseModel):
 class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     email: EmailStr | None = None
-    password: str = Field(min_length=12, max_length=255)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=255)
     display_name: str | None = Field(default=None, max_length=128)
 
 
@@ -26,7 +26,7 @@ class MeUpdate(BaseModel):
 
     display_name: str | None = Field(default=None, max_length=128)
     email: EmailStr | None = None
-    password: str | None = Field(default=None, min_length=12, max_length=255)
+    password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=255)
     locale: str | None = Field(default=None, max_length=10)
 
 

@@ -153,7 +153,9 @@ admin, regardless of `TANGIBLE_REGISTRATION_ENABLED`:
 
 ## Integration API keys
 
-These can also be set in the admin UI; environment values take precedence.
+These can also be set in the admin UI, which takes precedence over the
+environment. The Discogs, TMDb, IGDB and UPCitemdb keys are not used by any lookup
+yet.
 
 | Variable                            | Notes                                        |
 | ----------------------------------- | -------------------------------------------- |
@@ -162,4 +164,4 @@ These can also be set in the admin UI; environment values take precedence.
 | `TANGIBLE_IGDB_CLIENT_ID`              |                                              |
 | `TANGIBLE_IGDB_CLIENT_SECRET`          | Use `_FILE` for Docker secrets               |
 | `TANGIBLE_MUSICBRAINZ_USER_AGENT`      | Default `Tangible/1.0 (+${PUBLIC_URL})`         |
-| `TANGIBLE_UPCITEMDB_KEY`               | Optional fallback for unknown barcodes       |
+| `TANGIBLE_UPCITEMDB_KEY`               |                                              |

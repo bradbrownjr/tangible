@@ -11,7 +11,7 @@
         openlibrary:   { label: 'Open Library',    description: 'ISBN-10/13 lookup for books. Free, no API key required.' },
         musicbrainz:   { label: 'MusicBrainz',     description: 'Barcode lookup for music releases. Free; set TANGIBLE_MUSICBRAINZ_USER_AGENT for best results.' },
         openfoodfacts: { label: 'Open Food Facts', description: 'UPC/EAN lookup for food products. Free, no API key required.' },
-        googlebooksapi:{ label: 'Google Books',    description: 'ISBN lookup via Google Books API.', keyHint: 'TANGIBLE_GOOGLE_BOOKS_API_KEY' },
+        google_books:  { label: 'Google Books',    description: 'ISBN lookup via Google Books API.', keyHint: 'TANGIBLE_GOOGLE_BOOKS_API_KEY' },
         upcitemdb:     { label: 'UPCitemdb',       description: 'General product barcode lookup.', keyHint: 'TANGIBLE_UPCITEMDB_KEY' },
         discogs:       { label: 'Discogs',         description: 'Vinyl / music release lookup.', keyHint: 'TANGIBLE_DISCOGS_TOKEN' },
         tmdb:          { label: 'TMDB',            description: 'Movie and TV barcode lookup.', keyHint: 'TANGIBLE_TMDB_API_KEY' },

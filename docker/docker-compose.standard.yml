@@ -24,7 +24,7 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TANGIBLE_PUBLIC_URL: ${TANGIBLE_PUBLIC_URL:-http://localhost:8000}
-      TANGIBLE_REGISTRATION_ENABLED: ${TANGIBLE_REGISTRATION_ENABLED:-true}
+      TANGIBLE_REGISTRATION_ENABLED: ${TANGIBLE_REGISTRATION_ENABLED:-false}
       # Optional: bootstrap an admin from env on first launch. If left empty,
       # the very first user to register through the web UI is automatically
       # promoted to admin (regardless of TANGIBLE_REGISTRATION_ENABLED).

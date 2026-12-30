@@ -63,9 +63,10 @@ The first time the container starts:
    registration is rejected with HTTP 403 unless you explicitly enable
    it.
 
-Once an admin exists, self-registration is **off** by default. Set
-`TANGIBLE_REGISTRATION_ENABLED=true` to allow open signup, or invite users
-individually (see below).
+Once an admin exists, self-registration is **off** by default. Turn on
+`registration_enabled` in the Server Settings panel, or set
+`TANGIBLE_REGISTRATION_ENABLED=true`, to allow open signup. You can also invite
+users individually (see below).
 
 ## Users and roles
 
@@ -110,15 +111,20 @@ the deleting admin and removes their sessions and tokens.
 
 ### Server Settings panel
 
-Admins can edit all meaningful `TANGIBLE_*` configuration knobs without
-restarting the container via **Settings → Server Settings** (admin-only).
+Admins can change the settings below without restarting the container, under
+**Settings → Server Admin**. Everything else is set with `TANGIBLE_*` variables.
 
-- Security, sessions, integrations, SMTP, and storage settings are
+- Security, sessions, integrations and SMTP settings are
   presented as labeled fields. Each field shows its current **source**
   (`database` / `environment` / `default`) and the corresponding env var
   name. Sensitive values are masked.
 - Changes written here are stored in the `app_settings` table and take
   precedence over environment variables instantly, with no restart needed.
+- A new session length applies from the next sign-in, and a new password length
+  to passwords set from then on. Passwords can never be shorter than 8
+  characters.
+- The Discogs, TMDb, IGDB and UPCitemdb keys can be saved and tested, but no
+  lookup uses them yet.
 - To revert to the environment-variable value, clear the field in the UI
   or remove the row from `app_settings` in the database.
 

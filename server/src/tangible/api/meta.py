@@ -16,7 +16,7 @@ from tangible import __version__
 from tangible.config import get_settings
 from tangible.db import get_engine, get_session
 from tangible.models.user import User
-from tangible.services.site_settings import get_site_bool
+from tangible.services.site_settings import effective_settings
 
 router = APIRouter(tags=["meta"])
 
@@ -48,7 +48,7 @@ def version() -> dict[str, str]:
 @router.get("/config/public")
 def public_config(db: Session = Depends(get_session)) -> dict[str, object]:
     """Return non-sensitive runtime info for clients (web/mobile)."""
-    settings = get_settings()
+    settings = effective_settings(db, get_settings())
     providers = []
     if settings.oidc_enabled:
         providers = [
@@ -62,11 +62,12 @@ def public_config(db: Session = Depends(get_session)) -> dict[str, object]:
     return {
         "version": __version__,
         "registration_enabled": settings.registration_enabled,
+        "password_min_length": settings.password_min_length,
         "setup_required": _no_users_yet(db),
         "oidc_enabled": settings.oidc_enabled,
         "oidc_providers": providers,
         "public_url": settings.public_url,
-        "require_2fa": get_site_bool(db, "require_2fa", settings),
+        "require_2fa": settings.require_2fa,
     }
 
 

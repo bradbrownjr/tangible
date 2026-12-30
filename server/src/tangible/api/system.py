@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session as DBSession
 
-from tangible.auth.deps import AuthContext, require_admin
+from tangible.auth.deps import AuthContext, get_effective_settings, require_admin
 from tangible.config import Settings, get_settings
 from tangible.db import get_session
 from tangible.models import (
@@ -141,7 +141,12 @@ def update_site_settings(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unknown setting keys: {unknown}",
         )
-    apply_site_settings(db, payload.updates)
+    try:
+        apply_site_settings(db, payload.updates)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     rows = list_site_settings(db, settings)
     return [SiteSettingRead(**row) for row in rows]
 
@@ -172,7 +177,7 @@ class TestResult(BaseModel):
 
 @router.post("/test-email", response_model=TestResult)
 def test_email_connection(
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
     ctx: AuthContext = Depends(require_admin),
 ) -> TestResult:
     """Send a test email to the requesting admin to verify SMTP settings."""
@@ -200,7 +205,7 @@ _INTEGRATION_TESTS: dict[str, str] = {
 @router.post("/test-integration/{key}", response_model=TestResult)
 def test_integration(
     key: str,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
     _: AuthContext = Depends(require_admin),
 ) -> TestResult:
     """Ping the external service for the given integration key to verify it is accepted."""

@@ -43,6 +43,7 @@
     "signing_in": "登录中…",
     "username": "用户名",
     "password": "密码",
+    "password_length_hint": "至少 {count} 个字符",
     "register": "创建账户",
     "registering": "创建中…",
     "display_name": "全名",

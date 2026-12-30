@@ -6,6 +6,9 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+# The shortest password ever accepted. "password_min_length" can only raise this.
+MIN_PASSWORD_LENGTH = 8
+
 
 class UserBase(BaseModel):
     username: str = Field(min_length=3, max_length=64)
@@ -14,7 +17,7 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str = Field(min_length=12, max_length=255)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=255)
     is_admin: bool = False
 
 

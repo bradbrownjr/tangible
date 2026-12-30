@@ -14,6 +14,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any, ClassVar, Protocol
@@ -21,7 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from tangible.config import get_settings
+from tangible.config import Settings, get_settings
 
 USER_AGENT = "Tangible/1.0 (+https://github.com/bradbrownjr/tangible)"
 TIMEOUT = httpx.Timeout(8.0)
@@ -461,7 +462,7 @@ class GoogleBooksAdapter:
         isbn = re.sub(r"[^0-9Xx]", "", barcode)
         if len(isbn) not in (10, 13):
             return []
-        settings = get_settings()
+        settings = _lookup_settings.get() or get_settings()
         params: dict[str, str] = {"q": f"isbn:{isbn}", "maxResults": "5"}
         if settings.google_books_api_key:
             params["key"] = settings.google_books_api_key
@@ -574,8 +575,19 @@ def discover_plugins() -> None:
             _log.warning("barcode_plugin_load_failed", name=ep.name, error=str(exc))
 
 
-def barcode_lookup(barcode: str, *, client: httpx.Client | None = None) -> list[ScrapeResult]:
+# Lets a built-in adapter see the admin page's values. Not an argument of
+# lookup(), because plugins implement that with the documented signature.
+_lookup_settings: ContextVar[Settings | None] = ContextVar("lookup_settings", default=None)
+
+
+def barcode_lookup(
+    barcode: str,
+    *,
+    client: httpx.Client | None = None,
+    settings: Settings | None = None,
+) -> list[ScrapeResult]:
     """Query all enabled barcode adapters and return a deduplicated candidate list."""
+    reset = _lookup_settings.set(settings)
     own = client is None
     if client is None:
         client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
@@ -592,6 +604,7 @@ def barcode_lookup(barcode: str, *, client: httpx.Client | None = None) -> list[
             except Exception:
                 continue
     finally:
+        _lookup_settings.reset(reset)
         if own:
             client.close()
     return results

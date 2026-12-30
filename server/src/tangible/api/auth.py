@@ -22,6 +22,7 @@ from tangible.auth import oidc as oidc_service
 from tangible.auth import service as auth_service
 from tangible.auth.deps import (
     AuthContext,
+    get_effective_settings,
     require_admin,
     require_signed_in,
     require_user,
@@ -63,6 +64,14 @@ _TOTP_TICKET_SALT = "tangible-totp-login"
 _TOTP_TICKET_MAX_AGE = 300  # 5 minutes
 _BACKUP_CODE_COUNT = 8
 _BACKUP_CODE_LEN = 10
+
+
+def _check_password_length(password: str, settings: Settings) -> None:
+    if len(password) < settings.password_min_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Password must be at least {settings.password_min_length} characters",
+        )
 
 
 def _set_session_cookie(response: Response, raw: str, settings: Settings) -> None:
@@ -137,7 +146,7 @@ def login(
     request: Request,
     response: Response,
     db: DBSession = Depends(get_session),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> SessionInfo | TOTPLoginChallenge:
     user = auth_service.authenticate(db, username=payload.username, password=payload.password)
     if user is None:
@@ -166,7 +175,7 @@ def totp_confirm_login(
     request: Request,
     response: Response,
     db: DBSession = Depends(get_session),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> SessionInfo:
     user_id = _unsign_totp_ticket(payload.ticket, settings)
     if user_id is None:
@@ -216,13 +225,14 @@ def register(
     payload: RegisterRequest,
     request: Request,
     db: DBSession = Depends(get_session),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> UserRead:
     is_first_user = db.scalar(select(User.id).limit(1)) is None
     if not is_first_user and not settings.registration_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Registration is disabled"
         )
+    _check_password_length(payload.password, settings)
     user = auth_service.create_user(
         db,
         username=payload.username,
@@ -250,9 +260,12 @@ def me(
 def update_me(
     payload: MeUpdate,
     db: DBSession = Depends(get_session),
+    settings: Settings = Depends(get_effective_settings),
     auth: AuthContext = Depends(require_user),
 ) -> UserRead:
     user = auth.user
+    if payload.password:
+        _check_password_length(payload.password, settings)
     if payload.display_name is not None:
         user.display_name = payload.display_name or None
     if payload.email is not None:
@@ -504,8 +517,10 @@ def delete_account(
 def admin_create_user(
     payload: UserCreate,
     db: DBSession = Depends(get_session),
+    settings: Settings = Depends(get_effective_settings),
     _: AuthContext = Depends(require_admin),
 ) -> UserRead:
+    _check_password_length(payload.password, settings)
     user = auth_service.create_user(
         db,
         username=payload.username,
@@ -612,7 +627,7 @@ async def oidc_callback(
     provider_name: str,
     request: Request,
     db: DBSession = Depends(get_session),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_effective_settings),
 ) -> Response:
     if not settings.oidc_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OIDC disabled")

@@ -12,7 +12,7 @@ from tangible.auth.service import api_token_user, session_for_token
 from tangible.config import Settings, get_settings
 from tangible.db import get_session
 from tangible.models import Collection, CollectionMembership, User
-from tangible.services.site_settings import get_site_bool
+from tangible.services.site_settings import effective_settings
 
 TWO_FACTOR_REQUIRED = (
     "Two-factor sign-in is required. Set it up in the web app under Settings, Security."
@@ -30,6 +30,14 @@ def bearer_token(request: Request) -> str | None:
     if auth.lower().startswith("bearer "):
         return auth.split(" ", 1)[1].strip() or None
     return None
+
+
+def get_effective_settings(
+    db: DBSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> Settings:
+    """Settings including the values saved on the admin page."""
+    return effective_settings(db, settings)
 
 
 def get_current_user(
@@ -56,7 +64,7 @@ def get_current_user(
 
 def two_factor_missing(db: DBSession, user: User, settings: Settings) -> bool:
     """True when the site requires two-factor and this account has not set it up."""
-    return not user.totp_enabled and get_site_bool(db, "require_2fa", settings)
+    return not user.totp_enabled and effective_settings(db, settings).require_2fa
 
 
 def require_signed_in(

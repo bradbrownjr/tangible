@@ -43,6 +43,7 @@
     "signing_in": "Anmeldung…",
     "username": "Benutzername",
     "password": "Passwort",
+    "password_length_hint": "Mindestens {count} Zeichen",
     "register": "Konto erstellen",
     "registering": "Erstelle…",
     "display_name": "Vollständiger Name",

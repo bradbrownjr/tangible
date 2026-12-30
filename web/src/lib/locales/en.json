@@ -88,6 +88,7 @@
     "signing_in": "Signing in…",
     "username": "Username",
     "password": "Password",
+    "password_length_hint": "At least {count} characters",
     "register": "Create account",
     "registering": "Creating…",
     "display_name": "Full name",

@@ -10,7 +10,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DBSession
 
-from tangible.auth.deps import AuthContext, collection_role, require_admin, require_user
+from tangible.auth.deps import (
+    AuthContext,
+    collection_role,
+    get_effective_settings,
+    require_admin,
+    require_user,
+)
+from tangible.config import Settings
 from tangible.db import get_session
 from tangible.models import BarcodeHint, ItemTemplate, ScraperRegistryPin
 from tangible.schemas import ItemTemplateRead
@@ -87,9 +94,10 @@ class AdaptersResponse(BaseModel):
 def barcode_lookup_endpoint(
     payload: BarcodeLookupRequest,
     db: DBSession = Depends(get_session),
+    settings: Settings = Depends(get_effective_settings),
     _: AuthContext = Depends(require_user),
 ) -> BarcodeLookupResponse:
-    results = barcode_lookup(payload.barcode)
+    results = barcode_lookup(payload.barcode, settings=settings)
     normalized = re.sub(r"\D", "", payload.barcode)
     hint = db.get(BarcodeHint, normalized)
     return BarcodeLookupResponse(

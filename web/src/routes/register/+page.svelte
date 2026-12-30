@@ -1,7 +1,7 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
     import { api } from '#lib/api.ts';
-    import { refreshMe } from '#lib/session.ts';
+    import { publicConfig, refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
     import { locale, LOCALES, setLocale } from '#lib/i18n.ts';
     import { Alert, Button, FormField } from '#lib/components/index.ts';
@@ -13,6 +13,7 @@
     let selectedLocale = $state($locale ?? 'en');
     let error = $state('');
     let busy = $state(false);
+    const minLength = $derived($publicConfig?.password_min_length ?? 12);
 
     async function submit(e: Event) {
         e.preventDefault();
@@ -54,13 +55,13 @@
         <FormField label="{$_('auth.email')} ({$_('auth.optional')})" for="e">
             <input id="e" type="email" bind:value={email} autocomplete="email" />
         </FormField>
-        <FormField label={$_('auth.password')} for="p" hint="At least 12 characters" required>
+        <FormField label={$_('auth.password')} for="p" hint={$_('auth.password_length_hint', { values: { count: minLength } })} required>
             <input
                 id="p"
                 type="password"
                 bind:value={password}
                 required
-                minlength="12"
+                minlength={minLength}
                 autocomplete="new-password"
             />
         </FormField>
