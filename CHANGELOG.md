@@ -4,6 +4,12 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.99] — 2026-12-30
+
+### Added
+- Android: when the server refuses a change you made offline, the app now shows
+  which change and why. Before, the change disappeared without a message.
+
 ## [0.25.98] — 2026-12-30
 
 ### Changed
