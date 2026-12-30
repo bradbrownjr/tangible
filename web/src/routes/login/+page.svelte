@@ -68,7 +68,8 @@
                     bind:value={totpCode}
                     required
                     autocomplete="one-time-code"
-                    inputmode="numeric"
+                    autocapitalize="characters"
+                    spellcheck="false"
                     placeholder="000000"
                     maxlength={10}
                 />

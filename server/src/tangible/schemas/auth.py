@@ -51,14 +51,16 @@ class TOTPSetupResponse(BaseModel):
 
 
 class TOTPVerifyRequest(BaseModel):
-    """Verify a TOTP code to activate 2FA, or to confirm login."""
+    """Activate 2FA, or prove access before making new backup codes."""
 
-    code: str = Field(min_length=6, max_length=8)
+    # 6 digits, or a backup code (10 characters).
+    code: str = Field(min_length=6, max_length=16)
 
 
 class TOTPLoginRequest(BaseModel):
     ticket: str
-    code: str = Field(min_length=6, max_length=8)
+    # 6 digits, or a backup code (10 characters).
+    code: str = Field(min_length=6, max_length=16)
 
 
 class TOTPStatusResponse(BaseModel):

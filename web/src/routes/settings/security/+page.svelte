@@ -242,7 +242,7 @@
 <Modal open={totpDisableOpen} title={$_('settings.totp_disable_title')} onclose={() => (totpDisableOpen = false)}>
     <p class="muted">{$_('settings.totp_disable_text')}</p>
     <div class="field"><label>{$_('settings.totp_disable_password_label')}<input type="password" bind:value={totpDisablePassword} autocomplete="current-password" /></label></div>
-    <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpDisableCode} maxlength={10} inputmode="numeric" placeholder={$_('settings.totp_disable_code_placeholder')} /></label></div>
+    <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpDisableCode} maxlength={10} autocapitalize="characters" spellcheck="false" placeholder={$_('settings.totp_disable_code_placeholder')} /></label></div>
     {#snippet footer()}
         <button type="button" class="secondary" onclick={() => (totpDisableOpen = false)}>{$_('common.cancel')}</button>
         <Button variant="danger" onclick={disableTotp}>{$_('settings.totp_disable_confirm')}</Button>
@@ -252,7 +252,7 @@
 <!-- Regenerate backup codes modal -->
 <Modal open={totpRegenOpen} title={$_('settings.totp_regen_title')} onclose={() => (totpRegenOpen = false)}>
     <p class="muted">{$_('settings.totp_regen_text')}</p>
-    <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpRegenCode} maxlength={10} inputmode="numeric" placeholder={$_('settings.totp_regen_code_placeholder')} /></label></div>
+    <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpRegenCode} maxlength={10} autocapitalize="characters" spellcheck="false" placeholder={$_('settings.totp_regen_code_placeholder')} /></label></div>
     {#snippet footer()}
         <button type="button" class="secondary" onclick={() => (totpRegenOpen = false)}>{$_('common.cancel')}</button>
         <button type="button" onclick={regenBackupCodes}>{$_('settings.totp_regen_confirm')}</button>

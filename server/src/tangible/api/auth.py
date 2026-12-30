@@ -43,6 +43,7 @@ from tangible.schemas.auth import (
     TOTPStatusResponse,
     TOTPVerifyRequest,
 )
+from tangible.security import load_or_create_secret_key
 from tangible.services.site_settings import get_site_bool
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -71,15 +72,20 @@ def _set_session_cookie(response: Response, raw: str, settings: Settings) -> Non
     )
 
 
-def _sign_totp_ticket(user_id: str, secret_key: str) -> str:
-    s = URLSafeTimedSerializer(secret_key, salt=_TOTP_TICKET_SALT)
-    return s.dumps(user_id)
+def _totp_ticket_serializer(settings: Settings) -> URLSafeTimedSerializer:
+    # settings.secret_key is only set when the operator chose one. Otherwise the
+    # key generated at startup is in the config directory.
+    key = load_or_create_secret_key(settings.secret_key, settings.config_dir)
+    return URLSafeTimedSerializer(key, salt=_TOTP_TICKET_SALT)
 
 
-def _unsign_totp_ticket(ticket: str, secret_key: str) -> str | None:
-    s = URLSafeTimedSerializer(secret_key, salt=_TOTP_TICKET_SALT)
+def _sign_totp_ticket(user_id: str, settings: Settings) -> str:
+    return _totp_ticket_serializer(settings).dumps(user_id)
+
+
+def _unsign_totp_ticket(ticket: str, settings: Settings) -> str | None:
     try:
-        return s.loads(ticket, max_age=_TOTP_TICKET_MAX_AGE)
+        return _totp_ticket_serializer(settings).loads(ticket, max_age=_TOTP_TICKET_MAX_AGE)
     except (BadSignature, SignatureExpired):
         return None
 
@@ -134,7 +140,7 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials"
         )
     if user.totp_enabled:
-        ticket = _sign_totp_ticket(user.id, settings.secret_key)
+        ticket = _sign_totp_ticket(user.id, settings)
         return TOTPLoginChallenge(totp_required=True, ticket=ticket)
     session, raw = auth_service.create_session(
         db,
@@ -157,7 +163,7 @@ def totp_confirm_login(
     db: DBSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> SessionInfo:
-    user_id = _unsign_totp_ticket(payload.ticket, settings.secret_key)
+    user_id = _unsign_totp_ticket(payload.ticket, settings)
     if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
