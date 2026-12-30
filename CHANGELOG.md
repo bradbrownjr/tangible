@@ -4,6 +4,18 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.97] — 2026-12-30
+
+### Security
+- "Require 2FA" is now enforced by the server. Before, someone without
+  two-factor could still use the Android app or an API token with just a
+  password. They can now only sign in on the web to set it up, and their app
+  and tokens stop working until they do.
+
+### Fixed
+- Turning off two-factor with a wrong password or code now shows an error.
+- The "two-factor required" message goes away as soon as you set it up.
+
 ## [0.25.96] — 2026-12-30
 
 ### Added
