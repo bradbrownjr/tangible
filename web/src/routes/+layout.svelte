@@ -119,8 +119,6 @@
             await goto(cfg?.setup_required ? '/register' : '/login');
         } else if ($me && onAuth) {
             await goto('/');
-        } else if ($me?.enrollment_required && !path.startsWith('/settings')) {
-            await goto('/settings/security?enroll=1');
         }
 
         // Browser push notifications: fire once per session for browser_enabled kinds.
@@ -151,6 +149,16 @@
             } catch {
                 // Non-fatal: browser notification errors must never break the app shell.
             }
+        }
+    });
+
+    // The server refuses everything else until two-factor is set up, so keep the
+    // user on the page that does it. Runs after sign-in and on every navigation.
+    const SETUP_PATH = '/settings/security';
+    $effect(() => {
+        const path = page.url.pathname;
+        if (ready && $me?.enrollment_required && ![SETUP_PATH, '/login', '/register'].includes(path)) {
+            goto(`${SETUP_PATH}?enroll=1`);
         }
     });
 

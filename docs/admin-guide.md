@@ -127,12 +127,16 @@ restarting the container via **Settings → Server Settings** (admin-only).
 Toggle **Require 2FA** in the Server Settings panel (or set
 `TANGIBLE_REQUIRE_2FA=true` in the environment). Once enabled:
 
-- Any user who has not enrolled TOTP is redirected to Settings on every
-  page load and shown an enrollment prompt until setup is complete.
-- `GET /auth/me` returns `enrollment_required: true` for unenrolled users;
-  clients use this to surface the prompt without waiting for a redirect.
-- Already-enrolled users are not affected.
-- Admins are subject to the same rule.
+- Anyone who has not set up two-factor can still sign in on the web, but only
+  to set it up. The server refuses everything else until they do.
+- Their Android app is signed out, and their API tokens (including ones used by
+  scripts, Home Assistant or AI assistants) get a `401` until they set it up on
+  the web. The tokens work again after that.
+- Users who already have two-factor are not affected.
+- Admins and single sign-on accounts are subject to the same rule. Set up
+  two-factor on your own account before you turn this on.
+- The retro servers do not check it. See
+  [Retro interfaces](#retro-interfaces-lan-only).
 
 ## SSO / OIDC
 

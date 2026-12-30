@@ -90,7 +90,7 @@ export const api = {
     post: <T>(path: string, body?: unknown, silent = false) => request<T>('POST', path, body, silent),
     patch: <T>(path: string, body?: unknown, silent = false) => request<T>('PATCH', path, body, silent),
     put: <T>(path: string, body?: unknown, silent = false) => request<T>('PUT', path, body, silent),
-    delete: <T>(path: string, silent = false) => request<T>('DELETE', path, undefined, silent),
+    delete: <T>(path: string, silent = false, body?: unknown) => request<T>('DELETE', path, body, silent),
     upload: async <T>(path: string, formData: FormData, silent = false): Promise<T> => {
         const res = await fetch('/api' + path, {
             method: 'POST',

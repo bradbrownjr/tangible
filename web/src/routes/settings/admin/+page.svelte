@@ -2,7 +2,7 @@
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { api, type SiteSetting } from '#lib/api.ts';
-    import { me } from '#lib/session.ts';
+    import { me, refreshMe } from '#lib/session.ts';
     import { _ } from 'svelte-i18n';
     import { Button, Modal } from '#lib/components/index.ts';
     import Icon from '#lib/Icon.svelte';
@@ -91,6 +91,8 @@
             siteSettings = await api.put<SiteSetting[]>('/admin/system/settings', { updates });
             siteSettingsEdits = {};
             siteSettingsSaved = true;
+            // "Require 2FA" may now apply to this account too.
+            await refreshMe();
         } catch (e) {
             siteSettingsError = (e as Error).message;
         }

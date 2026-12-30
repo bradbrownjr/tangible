@@ -20,7 +20,13 @@ from sqlalchemy.orm import Session as DBSession
 
 from tangible.auth import oidc as oidc_service
 from tangible.auth import service as auth_service
-from tangible.auth.deps import AuthContext, require_admin, require_user
+from tangible.auth.deps import (
+    AuthContext,
+    require_admin,
+    require_signed_in,
+    require_user,
+    two_factor_missing,
+)
 from tangible.config import Settings, get_settings
 from tangible.db import get_session
 from tangible.hardening import DEFAULT_LOGIN_LIMIT, limiter
@@ -44,7 +50,6 @@ from tangible.schemas.auth import (
     TOTPVerifyRequest,
 )
 from tangible.security import load_or_create_secret_key
-from tangible.services.site_settings import get_site_bool
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -234,12 +239,10 @@ def register(
 def me(
     db: DBSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
-    auth: AuthContext = Depends(require_user),
+    auth: AuthContext = Depends(require_signed_in),
 ) -> UserRead:
-    require_2fa = get_site_bool(db, "require_2fa", settings)
-    enrollment_required = require_2fa and not auth.user.totp_enabled
     return UserRead.model_validate(auth.user).model_copy(
-        update={"enrollment_required": enrollment_required}
+        update={"enrollment_required": two_factor_missing(db, auth.user, settings)}
     )
 
 
@@ -269,7 +272,7 @@ def update_me(
 
 
 @router.get("/totp", response_model=TOTPStatusResponse)
-def totp_status(auth: AuthContext = Depends(require_user)) -> TOTPStatusResponse:
+def totp_status(auth: AuthContext = Depends(require_signed_in)) -> TOTPStatusResponse:
     user = auth.user
     remaining = 0
     if user.totp_enabled and user.totp_backup_codes:
@@ -280,7 +283,7 @@ def totp_status(auth: AuthContext = Depends(require_user)) -> TOTPStatusResponse
 @router.post("/totp/setup", response_model=TOTPSetupResponse)
 def totp_setup(
     db: DBSession = Depends(get_session),
-    auth: AuthContext = Depends(require_user),
+    auth: AuthContext = Depends(require_signed_in),
 ) -> TOTPSetupResponse:
     """Generate a TOTP secret for the account. Does NOT enable 2FA yet — call
     POST /auth/totp/verify with a valid code to activate."""
@@ -305,7 +308,7 @@ def totp_setup(
 def totp_verify(
     payload: TOTPVerifyRequest,
     db: DBSession = Depends(get_session),
-    auth: AuthContext = Depends(require_user),
+    auth: AuthContext = Depends(require_signed_in),
 ) -> dict:
     """Verify a TOTP code and activate 2FA. Returns plaintext backup codes (shown once)."""
     user = auth.user

@@ -344,6 +344,14 @@ removes it (and `AuthInterceptor`), because the user may be typing another
 address. The app tells a wrong code from an expired ticket by the server's
 `"Invalid TOTP code"` text; `test_totp.py` and `SignInClientTest` pin it.
 
+### `require_user` also enforces "Require 2FA"
+
+Use `require_user` (or `require_admin`, which builds on it) on every endpoint.
+`require_signed_in` skips that check and is only for `/auth/me` and setting up
+two-factor. `test_require_2fa.py` calls every endpoint in the API and fails if a
+new one is reachable without it. Tokens get 401, not 403, so the Android app
+signs out and keeps its queued changes.
+
 ### Queued Android changes must survive anything but a real refusal
 
 `MutationDrainer` drops a queued change only when the server accepted it, or

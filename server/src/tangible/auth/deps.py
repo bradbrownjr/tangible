@@ -12,6 +12,11 @@ from tangible.auth.service import api_token_user, session_for_token
 from tangible.config import Settings, get_settings
 from tangible.db import get_session
 from tangible.models import Collection, CollectionMembership, User
+from tangible.services.site_settings import get_site_bool
+
+TWO_FACTOR_REQUIRED = (
+    "Two-factor sign-in is required. Set it up in the web app under Settings, Security."
+)
 
 
 @dataclass
@@ -49,11 +54,37 @@ def get_current_user(
     return None
 
 
-def require_user(
+def two_factor_missing(db: DBSession, user: User, settings: Settings) -> bool:
+    """True when the site requires two-factor and this account has not set it up."""
+    return not user.totp_enabled and get_site_bool(db, "require_2fa", settings)
+
+
+def require_signed_in(
     auth: AuthContext | None = Depends(get_current_user),
 ) -> AuthContext:
+    """Any signed-in user, even one who still has to set up two-factor.
+
+    Only for the endpoints needed to do that. Everything else uses ``require_user``.
+    """
     if auth is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    return auth
+
+
+def require_user(
+    auth: AuthContext = Depends(require_signed_in),
+    db: DBSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> AuthContext:
+    if two_factor_missing(db, auth.user, settings):
+        # 401 for a token: the Android app then goes back to its sign-in screen
+        # and keeps its queued changes, which a 403 would make it drop.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED
+            if auth.via == "token"
+            else status.HTTP_403_FORBIDDEN,
+            detail=TWO_FACTOR_REQUIRED,
+        )
     return auth
 
 

@@ -27,6 +27,7 @@
     let totpSetupCode   = $state('');
     let totpSetupMsg    = $state('');
     let totpBackupCodes = $state<string[]>([]);
+    let totpModalMsg    = $state('');
     let totpDisableOpen = $state(false);
     let totpDisablePassword = $state('');
     let totpDisableCode = $state('');
@@ -87,49 +88,56 @@
             totpBackupCodes = res.backup_codes;
             totpSetup = null;
             totpSetupCode = '';
-            await loadTotpStatus();
+            await Promise.all([loadTotpStatus(), refreshMe()]);
+            if (enrollParam) await goto('/settings/security', { replaceState: true });
+            await loadTokens();
         } catch (e) {
             totpSetupMsg = (e as Error).message;
         }
     }
 
     async function disableTotp() {
+        totpModalMsg = '';
         try {
-            await fetch('/api/auth/totp', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password: totpDisablePassword, totp_code: totpDisableCode || null }),
-                credentials: 'include',
+            await api.delete('/auth/totp', true, {
+                password: totpDisablePassword,
+                totp_code: totpDisableCode.trim() || null,
             });
-        } catch { /* ignore */ }
+        } catch (e) {
+            totpModalMsg = (e as Error).message;
+            return;
+        }
         totpDisableOpen = false;
         totpDisablePassword = '';
         totpDisableCode = '';
-        await loadTotpStatus();
+        await Promise.all([loadTotpStatus(), refreshMe()]);
     }
 
     async function regenBackupCodes() {
+        totpModalMsg = '';
         try {
             const res = await api.post<{ backup_codes: string[] }>(
-                '/auth/totp/regenerate-backup-codes', { code: totpRegenCode }
+                '/auth/totp/regenerate-backup-codes', { code: totpRegenCode }, true
             );
             totpBackupCodes = res.backup_codes;
             totpRegenOpen = false;
             totpRegenCode = '';
             await loadTotpStatus();
         } catch (e) {
-            error = (e as Error).message;
+            totpModalMsg = (e as Error).message;
         }
     }
 
     import { page } from '$app/state';
-    import { me } from '#lib/session.ts';
+    import { goto } from '$app/navigation';
+    import { me, refreshMe } from '#lib/session.ts';
 
     const enrollRequired = $derived(!!$me?.enrollment_required);
     const enrollParam = $derived(page.url.searchParams.has('enroll'));
 
     onMount(async () => {
-        await Promise.all([loadTokens(), loadTotpStatus()]);
+        // Tokens cannot be read until two-factor is set up.
+        await Promise.all([enrollRequired ? null : loadTokens(), loadTotpStatus()]);
         if ((enrollRequired || enrollParam) && !totpStatus?.enabled && !totpSetup) {
             await startTotpSetup();
         }
@@ -140,6 +148,8 @@
 
 {#if error}<p class="error">{error}</p>{/if}
 
+<!-- Tokens cannot be read or created until required two-factor is set up. -->
+{#if !enrollRequired}
 <!-- API Tokens -->
 <div class="card" style="margin-bottom: 1rem">
     <h3 style="margin-top:0">{$_('settings.api_tokens_heading')}</h3>
@@ -187,6 +197,7 @@
         </div>
     {/if}
 </div>
+{/if}
 
 <!-- TOTP 2FA -->
 <div class="card">
@@ -204,8 +215,8 @@
             </div>
         {/if}
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap">
-            <button class="secondary" onclick={() => (totpRegenOpen = true)}>{$_('settings.totp_regen_button')}</button>
-            <Button variant="danger" onclick={() => (totpDisableOpen = true)}>{$_('settings.totp_disable_button')}</Button>
+            <button class="secondary" onclick={() => { totpModalMsg = ''; totpRegenOpen = true; }}>{$_('settings.totp_regen_button')}</button>
+            <Button variant="danger" onclick={() => { totpModalMsg = ''; totpDisableOpen = true; }}>{$_('settings.totp_disable_button')}</Button>
         </div>
     {:else if totpSetup}
         <p class="muted">{$_('settings.totp_setup_message')}</p>
@@ -243,6 +254,7 @@
     <p class="muted">{$_('settings.totp_disable_text')}</p>
     <div class="field"><label>{$_('settings.totp_disable_password_label')}<input type="password" bind:value={totpDisablePassword} autocomplete="current-password" /></label></div>
     <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpDisableCode} maxlength={10} autocapitalize="characters" spellcheck="false" placeholder={$_('settings.totp_disable_code_placeholder')} /></label></div>
+    {#if totpModalMsg}<p class="error" role="alert">{totpModalMsg}</p>{/if}
     {#snippet footer()}
         <button type="button" class="secondary" onclick={() => (totpDisableOpen = false)}>{$_('common.cancel')}</button>
         <Button variant="danger" onclick={disableTotp}>{$_('settings.totp_disable_confirm')}</Button>
@@ -253,6 +265,7 @@
 <Modal open={totpRegenOpen} title={$_('settings.totp_regen_title')} onclose={() => (totpRegenOpen = false)}>
     <p class="muted">{$_('settings.totp_regen_text')}</p>
     <div class="field"><label>{$_('settings.totp_disable_code_label')}<input bind:value={totpRegenCode} maxlength={10} autocapitalize="characters" spellcheck="false" placeholder={$_('settings.totp_regen_code_placeholder')} /></label></div>
+    {#if totpModalMsg}<p class="error" role="alert">{totpModalMsg}</p>{/if}
     {#snippet footer()}
         <button type="button" class="secondary" onclick={() => (totpRegenOpen = false)}>{$_('common.cancel')}</button>
         <button type="button" onclick={regenBackupCodes}>{$_('settings.totp_regen_confirm')}</button>

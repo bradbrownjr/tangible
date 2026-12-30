@@ -47,8 +47,15 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Route
 from starlette.types import Receive, Scope, Send
 
-from tangible.auth.deps import AuthContext, bearer_token, collection_role
+from tangible.auth.deps import (
+    TWO_FACTOR_REQUIRED,
+    AuthContext,
+    bearer_token,
+    collection_role,
+    two_factor_missing,
+)
 from tangible.auth.service import api_token_user
+from tangible.config import get_settings
 from tangible.db import get_engine
 from tangible.models import (
     Collection,
@@ -77,15 +84,20 @@ def _db_session() -> Iterator[DBSession]:
         yield db
 
 
-def _token_user_id(raw_token: str) -> str | None:
-    """Return the ID of the active user who owns ``raw_token``."""
+_NO_TOKEN = "Unauthorized. Send a Tangible API token as a Bearer token."
+
+
+def _token_user_id(raw_token: str) -> tuple[str | None, str]:
+    """Return the ID of the user ``raw_token`` may act as, or None and the reason."""
     with _db_session() as db:
         user = api_token_user(db, raw_token=raw_token)
         if user is None or not user.is_active:
-            return None
+            return None, _NO_TOKEN
+        if two_factor_missing(db, user, get_settings()):
+            return None, TWO_FACTOR_REQUIRED
         user_id = user.id
         db.commit()  # keeps the token's last-used time
-        return user_id
+        return user_id, ""
 
 
 def _caller_id(ctx: Context) -> str:
@@ -119,10 +131,12 @@ class _McpEndpoint:
 
     async def _check(self, request: Request) -> tuple[Response | None, str | None]:
         token = bearer_token(request)
-        user_id = await to_thread.run_sync(_token_user_id, token) if token else None
+        user_id, error = (
+            await to_thread.run_sync(_token_user_id, token) if token else (None, _NO_TOKEN)
+        )
         if user_id is None:
             return JSONResponse(
-                {"error": "Unauthorized. Send a Tangible API token as a Bearer token."},
+                {"error": error},
                 status_code=401,
                 headers={"WWW-Authenticate": "Bearer"},
             ), None
