@@ -7,10 +7,10 @@ For shipped work see [CHANGELOG.md](CHANGELOG.md). For agent rules see
 Each phase groups changes that ship together as a coherent user story.
 Within a phase, items are roughly ordered by leverage.
 
-**Current priority (July 2026 audit):** Phase 20 (restore CI and fix
-latent bugs) comes before resuming the planned feature phases 15-18.
-Phases 20-23 near the bottom of this file carry per-step agent model
-tags; see the "Agent model guide" section.
+**Status:** Phase 20 (restore CI and fix latent bugs) was finished in
+v0.25.95, so the planned feature phases can resume. Phases 20-23 near the
+bottom of this file carry per-step agent model tags; see the "Agent model
+guide" section.
 
 ---
 
@@ -1749,7 +1749,7 @@ should be escalated, not pushed through.
 
 ---
 
-## Phase 20: Restore the safety net (in progress, do before anything else)
+## Phase 20: Restore the safety net ✅ COMPLETE
 
 A July 2026 audit found the quality gates are not actually running.
 Commit `0792904` (2026-05-01, "Disable automatic CI workflow triggers")
