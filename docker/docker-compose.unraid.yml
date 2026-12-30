@@ -4,8 +4,9 @@
 #   /mnt/user/appdata/tangible/data
 #   /mnt/user/appdata/tangible/config
 #
-# Macvlan mode: the container gets its own LAN IP so retro interfaces can use
-# standard ports 80 (HTTP 1.0), 23 (Telnet), and 70 (Gopher) without conflicts.
+# Macvlan mode: the container gets its own LAN IP, so the optional retro
+# interfaces can use standard ports 80 (HTTP 1.0), 23 (Telnet), and 70 (Gopher)
+# without conflicts.
 #
 # Set your chosen static LAN IP once here — it is reused for both the
 # container's network assignment and the Gopher host advertisement:
@@ -39,16 +40,19 @@ services:
       TANGIBLE_PUBLIC_URL: ${TANGIBLE_PUBLIC_URL:-}
       TANGIBLE_ALLOWED_HOSTS: ${TANGIBLE_ALLOWED_HOSTS:-*}
       # TANGIBLE_BEHIND_PROXY: "true"
-      TANGIBLE_REGISTRATION_ENABLED: ${TANGIBLE_REGISTRATION_ENABLED:-true}
+      # The first account can always sign up and becomes the admin. After that,
+      # sign-ups are closed unless you set this to true.
+      TANGIBLE_REGISTRATION_ENABLED: ${TANGIBLE_REGISTRATION_ENABLED:-false}
       # Optional: bootstrap an admin from env on first launch.
       # TANGIBLE_ADMIN_USERNAME: admin
       # TANGIBLE_ADMIN_PASSWORD_FILE: /run/secrets/tangible_admin_password
-      # Retro interfaces — uses standard ports since container has its own IP
-      TANGIBLE_RETRO_HTTP_ENABLED: "true"
+      # Retro interfaces for old computers (off by default). LAN only: they send
+      # passwords unencrypted. Set the ones you want to true, here or in .env.
+      TANGIBLE_RETRO_HTTP_ENABLED: ${TANGIBLE_RETRO_HTTP_ENABLED:-false}
       TANGIBLE_RETRO_HTTP_PORT: "80"
-      TANGIBLE_TELNET_ENABLED: "true"
+      TANGIBLE_TELNET_ENABLED: ${TANGIBLE_TELNET_ENABLED:-false}
       TANGIBLE_TELNET_PORT: "23"
-      TANGIBLE_RETRO_GOPHER_ENABLED: "true"
+      TANGIBLE_RETRO_GOPHER_ENABLED: ${TANGIBLE_RETRO_GOPHER_ENABLED:-false}
       TANGIBLE_RETRO_GOPHER_PORT: "70"
       TANGIBLE_RETRO_GOPHER_HOST: *lan-ip
     volumes:

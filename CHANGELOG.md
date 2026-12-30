@@ -4,6 +4,13 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+### Changed
+- `docker-compose.unraid.yml`: new sign-ups and the retro servers (web, Telnet,
+  Gopher) are now off by default. The first account can still sign up. If you
+  download the new file and use any of these, set
+  `TANGIBLE_REGISTRATION_ENABLED`, `TANGIBLE_RETRO_HTTP_ENABLED`,
+  `TANGIBLE_TELNET_ENABLED` or `TANGIBLE_RETRO_GOPHER_ENABLED` to `true`.
+
 ## [0.25.97] — 2026-12-30
 
 ### Security

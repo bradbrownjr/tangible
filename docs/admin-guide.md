@@ -567,10 +567,9 @@ two-factor code, so keep their ports off the internet: do not forward them on
 your router or publish them through a reverse proxy. Accounts that use two-factor
 sign-in can use them with just their password.
 
-They are off by default. `docker-compose.unraid.yml` turns them on, because there
-the container has its own LAN address. Set `TANGIBLE_RETRO_HTTP_ENABLED`,
-`TANGIBLE_TELNET_ENABLED` and `TANGIBLE_RETRO_GOPHER_ENABLED` to `"false"` to
-turn them off.
+They are off by default. Set `TANGIBLE_RETRO_HTTP_ENABLED`,
+`TANGIBLE_TELNET_ENABLED` or `TANGIBLE_RETRO_GOPHER_ENABLED` to `true` to turn on
+the ones you want. With `docker-compose.unraid.yml` you can do that in `.env`.
 
 ## Rate limiting
 
