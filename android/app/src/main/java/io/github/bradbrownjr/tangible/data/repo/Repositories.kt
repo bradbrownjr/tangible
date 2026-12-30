@@ -454,8 +454,9 @@ class ShoppingRepository @Inject constructor(
      * Mark a shopping-list entry purchased. Sends the Idempotency-Key so
      * the server deduplicates replays. If offline, queues the mutation for
      * later replay by MutationDrainerWorker and returns without throwing.
+     * [name] is only for telling the user if the server refuses it then.
      */
-    suspend fun purchaseItem(id: String) {
+    suspend fun purchaseItem(id: String, name: String) {
         val key = UUID.randomUUID().toString()
         try {
             api.purchaseShoppingItem(
@@ -464,7 +465,7 @@ class ShoppingRepository @Inject constructor(
                 idempotencyKey = key,
             )
         } catch (e: IOException) {
-            mutations.add(key, "PURCHASE_SHOPPING_ITEM", PendingPayload(entry_id = id))
+            mutations.add(key, "PURCHASE_SHOPPING_ITEM", PendingPayload(entry_id = id, name = name))
         }
     }
 
@@ -478,7 +479,7 @@ class ShoppingRepository @Inject constructor(
      * Idempotency-Key prevents duplicate lots on replay. If offline, queues
      * the mutation for later replay by MutationDrainerWorker.
      */
-    suspend fun restockDepletedItem(itemId: String, quantity: Int) {
+    suspend fun restockDepletedItem(itemId: String, name: String, quantity: Int) {
         val key = UUID.randomUUID().toString()
         try {
             api.restockItem(
@@ -494,7 +495,7 @@ class ShoppingRepository @Inject constructor(
             mutations.add(
                 key,
                 "RESTOCK_DEPLETED_ITEM",
-                PendingPayload(item_id = itemId, quantity = quantity),
+                PendingPayload(item_id = itemId, name = name, quantity = quantity),
             )
         }
     }

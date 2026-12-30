@@ -62,6 +62,12 @@ fun TangibleApp() {
         }
     }
 
+    // Tell the user about offline changes the server refused.
+    val refused by rootVm.refusedChanges.collectAsState(initial = emptyList())
+    if (loggedIn == true && refused.isNotEmpty()) {
+        RefusedChangesDialog(refused, onClose = { rootVm.dismissRefused(refused) })
+    }
+
     Scaffold { padding ->
         NavHost(
             navController = nav,

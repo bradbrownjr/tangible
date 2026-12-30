@@ -318,4 +318,16 @@
     <string name="priority_high">高</string>
     <string name="wish_url_hint">链接（可选）</string>
     <string name="wish_priority_hint">优先级</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">部分更改未保存</string>
+    <string name="refused_intro">这些更改是在无法连接服务器时进行的，现已被服务器拒绝。</string>
+    <string name="refused_unnamed">未知条目</string>
+    <string name="refused_purchase">标记为已购买：%s</string>
+    <string name="refused_restock">补货：%s</string>
+    <string name="refused_chore">添加家务：%s</string>
+    <string name="refused_reason_no_access">你的帐户无权更改此藏品集。</string>
+    <string name="refused_reason_deleted">该条目已被删除。</string>
+    <string name="refused_reason_collection_deleted">该藏品集已被删除。</string>
+    <string name="refused_reason_unreadable">无法读取保存的更改。</string>
+    <string name="refused_reason_other">服务器消息：%s</string>
 </resources>

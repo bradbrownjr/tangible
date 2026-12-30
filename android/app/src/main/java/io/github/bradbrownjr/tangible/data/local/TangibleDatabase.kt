@@ -12,6 +12,8 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -211,6 +213,8 @@ interface ShoppingFeedItemDao {
 /**
  * Queue of mutations that could not be sent to the server (offline).
  * The MutationDrainerWorker drains this table whenever network is available.
+ * A change the server refused stays here, no longer sent, until the user has
+ * seen it.
  */
 @Entity(tableName = "pending_mutations")
 data class PendingMutationEntity(
@@ -221,15 +225,22 @@ data class PendingMutationEntity(
     /** JSON-encoded mutation arguments. */
     @ColumnInfo(name = "payload_json") val payloadJson: String,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    /** HTTP status of the refusal. Null while the change is waiting to be sent. */
+    @ColumnInfo(name = "refused_status") val refusedStatus: Int? = null,
+    /** The server's own words for the refusal, if it gave any. */
+    @ColumnInfo(name = "refused_detail") val refusedDetail: String? = null,
 )
 
 @Dao
 interface PendingMutationDao {
-    @Query("SELECT * FROM pending_mutations ORDER BY created_at ASC")
-    suspend fun getAll(): List<PendingMutationEntity>
+    @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL ORDER BY created_at ASC")
+    suspend fun getWaiting(): List<PendingMutationEntity>
 
-    @Query("SELECT COUNT(*) FROM pending_mutations")
-    fun observeCount(): Flow<Int>
+    @Query("SELECT * FROM pending_mutations WHERE refused_status IS NOT NULL ORDER BY created_at ASC")
+    fun observeRefused(): Flow<List<PendingMutationEntity>>
+
+    @Query("UPDATE pending_mutations SET refused_status = :status, refused_detail = :detail WHERE id = :id")
+    suspend fun markRefused(id: String, status: Int, detail: String?)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(mutation: PendingMutationEntity)
@@ -250,7 +261,7 @@ interface PendingMutationDao {
         ShoppingFeedItemEntity::class,
         PendingMutationEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -261,6 +272,14 @@ abstract class TangibleDatabase : RoomDatabase() {
     abstract fun locations(): LocationDao
     abstract fun shoppingFeedItems(): ShoppingFeedItemDao
     abstract fun pendingMutations(): PendingMutationDao
+}
+
+/** Adds the refusal columns. Keeps the rows: they may be the only copy of a change. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE pending_mutations ADD COLUMN refused_status INTEGER")
+        db.execSQL("ALTER TABLE pending_mutations ADD COLUMN refused_detail TEXT")
+    }
 }
 
 /** Convenience for upsert callers that supply OnConflictStrategy explicitly. */

@@ -12,6 +12,7 @@ import io.github.bradbrownjr.tangible.data.local.CollectionDao
 import io.github.bradbrownjr.tangible.data.local.TangibleDatabase
 import io.github.bradbrownjr.tangible.data.local.ItemDao
 import io.github.bradbrownjr.tangible.data.local.LocationDao
+import io.github.bradbrownjr.tangible.data.local.MIGRATION_9_10
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import javax.inject.Singleton
@@ -23,6 +24,7 @@ object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext ctx: Context): TangibleDatabase =
         Room.databaseBuilder(ctx, TangibleDatabase::class.java, "tangible.db")
+            .addMigrations(MIGRATION_9_10)
             .fallbackToDestructiveMigration()
             .build()
 

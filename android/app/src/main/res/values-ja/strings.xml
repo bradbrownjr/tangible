@@ -316,4 +316,16 @@
     <string name="priority_high">高</string>
     <string name="wish_url_hint">リンク（任意）</string>
     <string name="wish_priority_hint">優先度</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">保存されなかった変更があります</string>
+    <string name="refused_intro">サーバーに接続できない間に行った変更です。サーバーに拒否されました。</string>
+    <string name="refused_unnamed">不明な項目</string>
+    <string name="refused_purchase">購入済みにする: %s</string>
+    <string name="refused_restock">補充: %s</string>
+    <string name="refused_chore">家事を追加: %s</string>
+    <string name="refused_reason_no_access">このアカウントにはこのコレクションを変更する権限がありません。</string>
+    <string name="refused_reason_deleted">項目は削除されています。</string>
+    <string name="refused_reason_collection_deleted">コレクションは削除されています。</string>
+    <string name="refused_reason_unreadable">保存された変更を読み取れませんでした。</string>
+    <string name="refused_reason_other">サーバーからのメッセージ: %s</string>
 </resources>

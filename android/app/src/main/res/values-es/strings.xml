@@ -323,4 +323,16 @@
     <string name="priority_high">Alta</string>
     <string name="wish_url_hint">Enlace (opcional)</string>
     <string name="wish_priority_hint">Prioridad</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">Algunos cambios no se guardaron</string>
+    <string name="refused_intro">Hiciste estos cambios cuando no se podía conectar con el servidor. Ahora los ha rechazado.</string>
+    <string name="refused_unnamed">Entrada desconocida</string>
+    <string name="refused_purchase">Marcar como comprado: %s</string>
+    <string name="refused_restock">Reponer: %s</string>
+    <string name="refused_chore">Añadir tarea: %s</string>
+    <string name="refused_reason_no_access">Tu cuenta no tiene permiso para modificar esta colección.</string>
+    <string name="refused_reason_deleted">La entrada se eliminó.</string>
+    <string name="refused_reason_collection_deleted">La colección se eliminó.</string>
+    <string name="refused_reason_unreadable">No se pudo leer el cambio guardado.</string>
+    <string name="refused_reason_other">Mensaje del servidor: %s</string>
 </resources>

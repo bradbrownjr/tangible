@@ -91,6 +91,7 @@ For every UI affordance in the product, this is the canonical mapping.
 | Tabbed navigation | Primary Tabs | `Tabs.svelte` | `TabRow` |
 | Bottom-aligned mobile nav | Navigation Bar | (web: top nav) | `NavigationBar` |
 | Modal / blocking dialog | Dialog | `Modal.svelte` / `ConfirmDialog.svelte` | `AlertDialog` / `Dialog` |
+| Notice about lost work (must be read) | Dialog closed only by its button | (none yet) | `AlertDialog` with an empty `onDismissRequest` (`RefusedChangesDialog.kt`) |
 | Transient feedback | Snackbar | `Toast.svelte` | `Snackbar` |
 | Tabular data | Data Table | `DataTable.svelte` | (use `LazyColumn` of rows) |
 

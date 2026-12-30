@@ -233,8 +233,12 @@ Three kinds of change are saved on the phone when the server can't be reached:
 
 The app sends them when the connection returns and keeps trying if the server
 is down. If you are signed out first, they wait until the same account signs in
-again. A change is dropped only if Tangible refuses it, for example because
-the entry was deleted.
+again.
+
+If Tangible refuses a saved change, for example because the entry was deleted,
+the app shows a message with the change and the reason. For a chore it also shows
+the notes and dates you entered, and you can copy the text. The message stays
+until you tap **Close**.
 
 Everything else, such as adding or editing items, needs a live connection.
 

@@ -17,10 +17,11 @@ import javax.inject.Inject
 /**
  * Sends the queued changes to the server.
  *
- * A change leaves the queue only when the server accepted it or Tangible itself
- * refused it. Anything else (no answer, a server error, an error page from a
- * reverse proxy) keeps it for another try. Every request carries the change's
- * id as its Idempotency-Key, so sending it twice is safe.
+ * A change is deleted only when the server has it. If Tangible itself refused
+ * it, it is marked as refused so the app can tell the user. Anything else (no
+ * answer, a server error, an error page from a reverse proxy) keeps it for
+ * another try. Every request carries the change's id as its Idempotency-Key, so
+ * sending it twice is safe.
  */
 class MutationDrainer @Inject constructor(
     private val api: TangibleApi,
@@ -30,23 +31,32 @@ class MutationDrainer @Inject constructor(
     /** Returns false when something is left that should be tried again later. */
     suspend fun drain(account: String?): Boolean {
         var allSent = true
-        for (mutation in dao.getAll()) {
-            val payload = parse(mutation)
-            if (payload?.account != null && !payload.account.equals(account, ignoreCase = true)) {
+        for (mutation in dao.getWaiting()) {
+            val payload = mutation.payload(moshi)
+            if (payload?.belongsTo(account) == false) {
                 // Waits until the person who made the change signs in again.
                 continue
             }
             try {
-                if (payload != null) send(mutation, payload)
+                if (payload == null || !send(mutation, payload)) {
+                    // Cannot be read, which no retry would fix.
+                    dao.markRefused(mutation.id, REFUSED_UNREADABLE, null)
+                    continue
+                }
             } catch (e: IOException) {
                 // The server cannot be reached, so the rest would fail too.
                 return false
             } catch (e: HttpException) {
                 // Signed out. Signing in starts the queue again.
                 if (e.code() == 401) return true
-                if (!refusedByTangible(e)) {
+                val detail = refusalDetail(e)
+                if (detail == null) {
                     // Later changes may still go through.
                     allSent = false
+                    continue
+                }
+                if (!alreadyDone(mutation, e)) {
+                    dao.markRefused(mutation.id, e.code(), detail)
                     continue
                 }
             } catch (e: JsonDataException) {
@@ -57,24 +67,16 @@ class MutationDrainer @Inject constructor(
         return allSent
     }
 
-    /** Null when the saved arguments cannot be read, which no retry would fix. */
-    private fun parse(mutation: PendingMutationEntity): PendingPayload? = try {
-        moshi.adapter(PendingPayload::class.java).fromJson(mutation.payloadJson)
-    } catch (e: IOException) {
-        null
-    } catch (e: JsonDataException) {
-        null
-    }
-
-    private suspend fun send(mutation: PendingMutationEntity, payload: PendingPayload) {
+    /** Returns false when the saved arguments are incomplete or the type is unknown. */
+    private suspend fun send(mutation: PendingMutationEntity, payload: PendingPayload): Boolean {
         val madeAt = Instant.ofEpochMilli(mutation.createdAt).toString()
         when (mutation.type) {
             "PURCHASE_SHOPPING_ITEM" -> {
-                val entryId = payload.entry_id ?: return
+                val entryId = payload.entry_id ?: return false
                 api.purchaseShoppingItem(entryId, PurchaseRequest(purchased_at = madeAt), mutation.id)
             }
             "RESTOCK_DEPLETED_ITEM" -> {
-                val itemId = payload.item_id ?: return
+                val itemId = payload.item_id ?: return false
                 api.restockItem(
                     itemId,
                     RestockRequest(
@@ -87,7 +89,7 @@ class MutationDrainer @Inject constructor(
             }
             "CREATE_CHORE" -> {
                 val chore = ChoreCreateDto(
-                    name = payload.name ?: return,
+                    name = payload.name ?: return false,
                     notes = payload.notes,
                     interval_days = payload.interval_days,
                     next_due_at = payload.next_due_at,
@@ -98,16 +100,31 @@ class MutationDrainer @Inject constructor(
                     api.createChore(payload.collection_id, chore, mutation.id)
                 }
             }
+            else -> return false
         }
+        return true
     }
 
     /**
-     * True for a refusal that will not change, such as "no access" or "already
-     * purchased". Tangible sends those as JSON with a "detail" field. A reverse
-     * proxy also answers 404 or 403 while Tangible is down, but with its own page.
+     * An entry that is already purchased is what the user wanted. It also happens
+     * when the first request arrived but its reply was lost.
      */
-    private fun refusedByTangible(e: HttpException): Boolean {
-        if (e.code() !in 400..499 || e.code() == 408 || e.code() == 429) return false
-        return e.tangibleDetail(moshi) != null
+    private fun alreadyDone(mutation: PendingMutationEntity, e: HttpException): Boolean =
+        mutation.type == "PURCHASE_SHOPPING_ITEM" && e.code() == 409
+
+    /**
+     * The reason given for a refusal that will not change, such as "no access".
+     * Tangible sends those as JSON with a "detail" field. A reverse proxy also
+     * answers 404 or 403 while Tangible is down, but with its own page, so that
+     * returns null.
+     */
+    private fun refusalDetail(e: HttpException): String? {
+        if (e.code() !in 400..499 || e.code() == 408 || e.code() == 429) return null
+        return when (val detail = e.tangibleDetail(moshi)) {
+            null -> null
+            // Validation errors are a list with a "msg" in each.
+            is List<*> -> detail.mapNotNull { (it as? Map<*, *>)?.get("msg") }.joinToString(". ")
+            else -> detail.toString()
+        }
     }
 }

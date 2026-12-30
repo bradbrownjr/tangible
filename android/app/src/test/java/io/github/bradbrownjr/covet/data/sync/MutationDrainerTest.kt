@@ -22,8 +22,12 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 
 private class FakeDao(vararg rows: PendingMutationEntity) : PendingMutationDao {
     val rows = rows.toMutableList()
-    override suspend fun getAll() = rows.toList()
-    override fun observeCount(): Flow<Int> = flowOf(rows.size)
+    override suspend fun getWaiting() = rows.filter { it.refusedStatus == null }
+    override fun observeRefused(): Flow<List<PendingMutationEntity>> =
+        flowOf(rows.filter { it.refusedStatus != null })
+    override suspend fun markRefused(id: String, status: Int, detail: String?) {
+        rows.replaceAll { if (it.id == id) it.copy(refusedStatus = status, refusedDetail = detail) else it }
+    }
     override suspend fun insert(mutation: PendingMutationEntity) { rows.add(mutation) }
     override suspend fun delete(id: String) { rows.removeAll { it.id == id } }
     override suspend fun clear() = rows.clear()
@@ -87,13 +91,58 @@ class MutationDrainerTest {
         assertEquals(2, dao.rows.size)
     }
 
-    @Test fun `refusal from Tangible drops the change`() {
-        for (code in listOf(400, 403, 404, 409, 422)) {
-            val dao = FakeDao(purchase("a"))
+    @Test fun `refusal from Tangible is kept for the user and not sent again`() {
+        for (code in listOf(400, 403, 404, 422)) {
+            val dao = FakeDao(purchase("a"), purchase("b"))
             reply(code, "{\"detail\":\"no\"}")
+            reply(200)
             assertTrue("$code", drain(dao))
-            assertTrue("$code", dao.rows.isEmpty())
+            assertEquals("$code", listOf("a"), dao.rows.map { it.id })
+            assertEquals(code, dao.rows.single().refusedStatus)
+            assertEquals("no", dao.rows.single().refusedDetail)
+
+            val sent = server.requestCount
+            assertTrue("$code", drain(dao))
+            assertEquals("$code", sent, server.requestCount)
         }
+    }
+
+    @Test fun `already purchased counts as sent`() {
+        val dao = FakeDao(purchase("a"))
+        reply(409, "{\"detail\":\"Already purchased\"}")
+        assertTrue(drain(dao))
+        assertTrue(dao.rows.isEmpty())
+    }
+
+    @Test fun `conflict on a chore is a refusal`() {
+        val dao = FakeDao(
+            PendingMutationEntity(id = "c", type = "CREATE_CHORE", payloadJson = "{\"name\":\"Gutters\"}"),
+        )
+        reply(409, "{\"detail\":\"Idempotency-Key already used\"}")
+        assertTrue(drain(dao))
+        assertEquals(409, dao.rows.single().refusedStatus)
+    }
+
+    @Test fun `validation errors are kept as readable text`() {
+        val dao = FakeDao(purchase("a"))
+        reply(422, "{\"detail\":[{\"loc\":[\"body\",\"name\"],\"msg\":\"Too long\"},{\"msg\":\"Bad date\"}]}")
+        assertTrue(drain(dao))
+        assertEquals("Too long. Bad date", dao.rows.single().refusedDetail)
+    }
+
+    @Test fun `refused changes are shown only to the account that made them`() {
+        val rows = listOf(
+            purchase("a", account = "amy").copy(refusedStatus = 404),
+            purchase("b", account = "Brad").copy(refusedStatus = 403, refusedDetail = "Forbidden"),
+            purchase("old", account = null).copy(refusedStatus = 404),
+            PendingMutationEntity(
+                id = "x", type = "CREATE_CHORE", payloadJson = "not json", refusedStatus = REFUSED_UNREADABLE,
+            ),
+        )
+        assertEquals(listOf("b", "old", "x"), refusedChanges(rows, "brad", moshi).map { it.id })
+        assertEquals(listOf("a", "old", "x"), refusedChanges(rows, "amy", moshi).map { it.id })
+        assertTrue(refusedChanges(rows, null, moshi).isEmpty())
+        assertEquals("entry-b", refusedChanges(rows, "brad", moshi).first().payload.entry_id)
     }
 
     @Test fun `error page from a proxy keeps the change`() {
@@ -148,6 +197,7 @@ class MutationDrainerTest {
         )
         reply(200)
         assertTrue(drain(dao))
-        assertTrue(dao.rows.isEmpty())
+        assertEquals(listOf("x", "y"), dao.rows.map { it.id })
+        assertTrue(dao.rows.all { it.refusedStatus == REFUSED_UNREADABLE })
     }
 }

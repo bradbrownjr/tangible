@@ -323,4 +323,16 @@
     <string name="priority_high">Élevée</string>
     <string name="wish_url_hint">Lien (facultatif)</string>
     <string name="wish_priority_hint">Priorité</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">Certaines modifications n\'ont pas été enregistrées</string>
+    <string name="refused_intro">Vous les avez faites alors que le serveur était injoignable. Il vient de les refuser.</string>
+    <string name="refused_unnamed">Entrée inconnue</string>
+    <string name="refused_purchase">Marquer comme acheté : %s</string>
+    <string name="refused_restock">Réapprovisionner : %s</string>
+    <string name="refused_chore">Ajouter une tâche : %s</string>
+    <string name="refused_reason_no_access">Votre compte n\'est pas autorisé à modifier cette collection.</string>
+    <string name="refused_reason_deleted">L\'entrée a été supprimée.</string>
+    <string name="refused_reason_collection_deleted">La collection a été supprimée.</string>
+    <string name="refused_reason_unreadable">La modification enregistrée est illisible.</string>
+    <string name="refused_reason_other">Message du serveur : %s</string>
 </resources>

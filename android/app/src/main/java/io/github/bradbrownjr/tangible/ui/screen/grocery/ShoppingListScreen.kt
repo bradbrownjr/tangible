@@ -411,9 +411,9 @@ class ShoppingListViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 if (entryId.startsWith("item:")) {
-                    shoppingRepo.restockDepletedItem(entryId.removePrefix("item:"), entry.quantity)
+                    shoppingRepo.restockDepletedItem(entryId.removePrefix("item:"), entry.name, entry.quantity)
                 } else {
-                    shoppingRepo.purchaseItem(entryId)
+                    shoppingRepo.purchaseItem(entryId, entry.name)
                 }
                 _state.value = _state.value.copy(updating = _state.value.updating - entryId)
             } catch (t: IOException) {

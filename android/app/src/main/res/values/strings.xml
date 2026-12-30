@@ -401,4 +401,16 @@
     <string name="chore_no_collection" tools:ignore="MissingTranslation">— No collection (standalone)</string>
     <string name="cd_chores" tools:ignore="MissingTranslation">Chores</string>
     <string name="delete_chore_confirm" tools:ignore="MissingTranslation">Delete \"%s\"? This cannot be undone.</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">Some changes weren\'t saved</string>
+    <string name="refused_intro">You made these while the server couldn\'t be reached. It has now refused them.</string>
+    <string name="refused_unnamed">Unknown entry</string>
+    <string name="refused_purchase">Mark purchased: %s</string>
+    <string name="refused_restock">Restock: %s</string>
+    <string name="refused_chore">Add chore: %s</string>
+    <string name="refused_reason_no_access">Your account isn\'t allowed to change this collection.</string>
+    <string name="refused_reason_deleted">The entry was deleted.</string>
+    <string name="refused_reason_collection_deleted">The collection was deleted.</string>
+    <string name="refused_reason_unreadable">The saved change couldn\'t be read.</string>
+    <string name="refused_reason_other">Server message: %s</string>
 </resources>

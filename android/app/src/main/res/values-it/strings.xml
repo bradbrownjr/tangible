@@ -323,4 +323,16 @@
     <string name="priority_high">Alta</string>
     <string name="wish_url_hint">Link (opzionale)</string>
     <string name="wish_priority_hint">Priorità</string>
+    <!-- Offline changes the server refused -->
+    <string name="refused_title">Alcune modifiche non sono state salvate</string>
+    <string name="refused_intro">Le hai fatte quando il server non era raggiungibile. Ora le ha rifiutate.</string>
+    <string name="refused_unnamed">Voce sconosciuta</string>
+    <string name="refused_purchase">Segna come acquistato: %s</string>
+    <string name="refused_restock">Rifornisci: %s</string>
+    <string name="refused_chore">Aggiungi attività: %s</string>
+    <string name="refused_reason_no_access">Il tuo account non può modificare questa collezione.</string>
+    <string name="refused_reason_deleted">La voce è stata eliminata.</string>
+    <string name="refused_reason_collection_deleted">La collezione è stata eliminata.</string>
+    <string name="refused_reason_unreadable">Impossibile leggere la modifica salvata.</string>
+    <string name="refused_reason_other">Messaggio del server: %s</string>
 </resources>
