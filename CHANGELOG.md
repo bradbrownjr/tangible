@@ -4,6 +4,21 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.96] — 2026-12-30
+
+### Added
+- Android: you can now sign in with an account that uses two-factor. Enter the
+  code from your authenticator app, or a backup code.
+
+### Fixed
+- Two-factor sign-in no longer fails with a server error when
+  `TANGIBLE_SECRET_KEY` is not set.
+- Two-factor backup codes now work. Before, every backup code was refused.
+- Android: signing in to a different server now uses the address you typed, not
+  the last one you used.
+- Android: "Test connection" now checks that Tangible itself is working at the
+  address you typed.
+
 ## [0.25.95] — 2026-12-29
 
 ### Fixed
