@@ -1,3 +1,3 @@
 """Tangible server package."""
 
-__version__ = "0.25.97"
+__version__ = "0.25.98"

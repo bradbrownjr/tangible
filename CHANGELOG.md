@@ -4,12 +4,26 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.25.98] — 2026-12-30
+
 ### Changed
+- New sign-ups are now off by default. The first account can still sign up and
+  becomes the admin. To let others sign up, turn on `registration_enabled` in
+  the admin settings or set `TANGIBLE_REGISTRATION_ENABLED=true`.
 - `docker-compose.unraid.yml`: new sign-ups and the retro servers (web, Telnet,
-  Gopher) are now off by default. The first account can still sign up. If you
-  download the new file and use any of these, set
-  `TANGIBLE_REGISTRATION_ENABLED`, `TANGIBLE_RETRO_HTTP_ENABLED`,
+  Gopher) are now off by default. If you download the new file and use any of
+  these, set `TANGIBLE_REGISTRATION_ENABLED`, `TANGIBLE_RETRO_HTTP_ENABLED`,
   `TANGIBLE_TELNET_ENABLED` or `TANGIBLE_RETRO_GOPHER_ENABLED` to `true`.
+- The admin settings now say that the Discogs, TMDb, IGDB and UPCitemdb keys are
+  not used by any lookup yet.
+
+### Fixed
+- Settings saved on the admin page now take effect. Before, only "Require 2FA"
+  did. Check what is saved there before you update, because sign-ups, password
+  length, session length, email and the Google Books key will start to apply.
+- The minimum password length can now be changed. It was always 12 before.
+- The admin page refuses values that can't work, such as a session length of 0.
+- Sending an email digest no longer fails for accounts without a display name.
 
 ## [0.25.97] — 2026-12-30
 
