@@ -180,3 +180,67 @@ def test_shopping_purchase_creates_item_without_category(client) -> None:
     assert len(new_items) == 1
     assert new_items[0]["title"] == "Butter"
     assert new_items[0]["category_id"] is None
+
+
+ENTRY_ID = "01KDPQXYZ0123456789ABCDEFG"
+
+
+def test_shopping_entry_sent_twice_is_added_once(client) -> None:
+    """The Android app sends it again when no answer came back."""
+    _signup_and_login(client, "alice")
+    cid, _ = _create_pantry_item(client)
+    entry = {"id": ENTRY_ID, "collection_id": cid, "name": "Bananas"}
+    for _attempt in range(2):
+        r = client.post("/api/lists", json=entry)
+        assert r.status_code == 201, r.text
+        assert r.json()["id"] == ENTRY_ID
+    assert [e["name"] for e in client.get("/api/lists").json()] == ["Bananas"]
+
+    # Sending it again does not put it back on the list once it is purchased.
+    assert client.post(f"/api/lists/{ENTRY_ID}/purchase").status_code == 200
+    assert client.post("/api/lists", json=entry).json()["purchased_at"] is not None
+    assert client.get("/api/lists").json() == []
+
+
+def test_shopping_entry_sent_twice_at_the_same_moment(client, monkeypatch) -> None:
+    from tangible.api import shopping
+
+    _signup_and_login(client, "alice")
+    cid, _ = _create_pantry_item(client)
+    entry = {"id": ENTRY_ID, "collection_id": cid, "name": "Bananas"}
+    find = shopping._find_added
+
+    def interrupted(*args):
+        found = find(*args)
+        monkeypatch.setattr(shopping, "_find_added", find)
+        assert client.post("/api/lists", json=entry).status_code == 201
+        return found
+
+    monkeypatch.setattr(shopping, "_find_added", interrupted)
+    r = client.post("/api/lists", json=entry)
+    assert (r.status_code, r.json()["id"]) == (201, ENTRY_ID)
+    assert len(client.get("/api/lists").json()) == 1
+
+
+def test_shopping_entry_id_must_be_free_and_valid(client) -> None:
+    _signup_and_login(client, "alice")
+    cid, _ = _create_pantry_item(client)
+    entry = {"id": ENTRY_ID, "collection_id": cid, "name": "Secret gift"}
+    assert client.post("/api/lists", json=entry).status_code == 201
+    other = client.post("/api/collections", json={"name": "Shed"}).json()["id"]
+    assert client.post("/api/lists", json=entry | {"collection_id": other}).status_code == 409
+    for bad in ("", "x", "item:01KDPQXYZ", ENTRY_ID.lower(), "8" * 26):
+        assert client.post("/api/lists", json=entry | {"id": bad}).status_code == 422, bad
+
+    _signup_and_login(client, "bob")
+    own = client.post("/api/collections", json={"name": "Bob's"}).json()["id"]
+    r = client.post("/api/lists", json=entry | {"collection_id": own})
+    assert r.status_code == 409
+    assert "Secret" not in r.text
+
+
+def test_shopping_entry_for_a_deleted_collection(client) -> None:
+    """The first user is an admin, who has access to any collection id."""
+    _signup_and_login(client, "alice")
+    r = client.post("/api/lists", json={"collection_id": "gone", "name": "Bananas"})
+    assert r.status_code == 404

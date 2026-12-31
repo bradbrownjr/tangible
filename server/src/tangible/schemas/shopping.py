@@ -69,6 +69,9 @@ class ShoppingFeedEntry(BaseModel):
 
 
 class ShoppingItemCreate(BaseModel):
+    # Chosen by a client that may have to send the entry twice, or that lets people
+    # change it before the server has it. See ``ulid_str`` for the format.
+    id: str | None = Field(default=None, pattern=r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
     collection_id: str
     name: str = Field(min_length=1, max_length=255)
     quantity: int = Field(default=1, ge=1)

@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 
 from tangible.api.item_templates import _do_scaffold
@@ -34,6 +35,7 @@ from tangible.models import (
     ShoppingStoreAisle,
     UserListType,
 )
+from tangible.models.base import ulid_str
 from tangible.models.user import CollectionMembership
 from tangible.schemas import (
     CollectionRead,
@@ -380,13 +382,28 @@ def delete_user_list_type(
     db.commit()
 
 
+def _find_added(db: DBSession, auth: AuthContext, payload: ShoppingItemCreate) -> ShoppingItem | None:
+    """Return the entry an earlier attempt with the same id already added."""
+    g = db.get(ShoppingItem, payload.id) if payload.id else None
+    if g is not None and (
+        g.created_by_user_id != auth.user.id or g.collection_id != payload.collection_id
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Id already used")
+    return g
+
+
 @router.post("", response_model=ShoppingItemRead, status_code=status.HTTP_201_CREATED)
 def create_shopping_item(
     payload: ShoppingItemCreate,
     db: DBSession = Depends(get_session),
     auth: AuthContext = Depends(require_user),
 ) -> ShoppingItemRead:
+    if db.get(Collection, payload.collection_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
     _require_role(db, auth, payload.collection_id, _VIEWER_ROLES)
+    added = _find_added(db, auth, payload)
+    if added is not None:
+        return ShoppingItemRead.model_validate(added)
     if payload.linked_item_id is not None:
         item = db.get(Item, payload.linked_item_id)
         if item is None or item.collection_id != payload.collection_id:
@@ -395,6 +412,7 @@ def create_shopping_item(
             )
 
     g = ShoppingItem(
+        id=payload.id or ulid_str(),
         collection_id=payload.collection_id,
         created_by_user_id=auth.user.id,
         name=payload.name,
@@ -409,7 +427,15 @@ def create_shopping_item(
         linked_item_id=payload.linked_item_id,
     )
     db.add(g)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # The same entry was sent twice at the same moment.
+        db.rollback()
+        added = _find_added(db, auth, payload)
+        if added is None:
+            raise
+        return ShoppingItemRead.model_validate(added)
     audit.log(
         db,
         actor_user_id=auth.user.id,
