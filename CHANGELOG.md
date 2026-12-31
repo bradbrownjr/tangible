@@ -4,6 +4,26 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-31
+
+### Added
+- Android: the app downloads a small version of each item's main photo ahead of time,
+  so you can see it when your server can't be reached, also for items you never opened
+  on the phone. It does this only while the phone is charging and on a connection
+  without a data limit, such as Wi-Fi. The photos use at most 100 MB, the newest first.
+
+### Changed
+- Android: "Copy" in "Add to shopping list" now names the list the entry goes to. If
+  you have no list yet, the app tells you to create one.
+- Android: Save and Cancel stay in view while you scroll through an item's form.
+
+### Fixed
+- Android: "Copy" always used a list called Groceries. Without such a list, the entry
+  was added but never shown. It now goes to the list that belongs to the item's
+  collection. If there is none, it goes to Groceries, or else to your first list.
+- Android: an item's form covered its photos, manuals and the NFC button. They are now
+  part of the form.
+
 ## [0.28.0] — 2026-12-31
 
 ### Added
