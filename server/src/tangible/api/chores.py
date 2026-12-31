@@ -7,7 +7,7 @@ import io
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session as DBSession
 
 from tangible.auth.deps import AuthContext, collection_role, require_user
@@ -70,6 +70,20 @@ def _find_replay(
             status_code=status.HTTP_409_CONFLICT, detail="Idempotency-Key already used"
         )
     return chore
+
+
+def _is_replayed_completion(db: DBSession, idempotency_key: str | None, chore_id: str) -> bool:
+    """Whether an earlier attempt with the same key already completed the chore."""
+    if not idempotency_key:
+        return False
+    completed = db.scalar(
+        select(ChoreCompletion.chore_id).where(ChoreCompletion.idempotency_key == idempotency_key)
+    )
+    if completed is not None and completed != chore_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Idempotency-Key already used"
+        )
+    return completed is not None
 
 
 @router.get("/chores", response_model=list[ChoreRead])
@@ -214,16 +228,8 @@ def complete_chore(
     if chore is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _check_chore_auth(db, auth, chore, _EDITOR_ROLES)
-    if idempotency_key:
-        replayed = db.scalar(
-            select(ChoreCompletion).where(ChoreCompletion.idempotency_key == idempotency_key)
-        )
-        if replayed is not None:
-            if replayed.chore_id != chore_id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT, detail="Idempotency-Key already used"
-                )
-            return ChoreRead.model_validate(chore)
+    if _is_replayed_completion(db, idempotency_key, chore_id):
+        return ChoreRead.model_validate(chore)
     p = payload or ChoreCompletePayload()
     # Everything below looks at the moment the chore was done. For a completion
     # that waited in the Android app, that is before now.
@@ -245,17 +251,38 @@ def complete_chore(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Not due until {next_due_at.date().isoformat()}",
         )
-    completion = ChoreCompletion(
-        chore_id=chore_id,
-        completed_at=done_at,
-        completed_by_user_id=auth.user.id,
-        idempotency_key=idempotency_key,
-        **p.model_dump(exclude={"completed_at"}),
+    # Only if nobody completed it since it was read above.
+    updated = db.execute(
+        update(Chore)
+        .where(
+            Chore.id == chore_id,
+            Chore.last_completed_at.is_(None)
+            if last_completed_at is None
+            else Chore.last_completed_at == last_completed_at,
+        )
+        .values(
+            last_completed_at=done_at,
+            next_due_at=done_at + timedelta(days=chore.interval_days)
+            if chore.interval_days
+            else None,
+        )
+        .execution_options(synchronize_session=False)
     )
-    db.add(completion)
-    chore.last_completed_at = done_at
-    chore.next_due_at = (
-        done_at + timedelta(days=chore.interval_days) if chore.interval_days else None
+    if updated.rowcount == 0:
+        db.rollback()
+        if _is_replayed_completion(db, idempotency_key, chore_id):
+            return ChoreRead.model_validate(chore)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Chore already completed"
+        )
+    db.add(
+        ChoreCompletion(
+            chore_id=chore_id,
+            completed_at=done_at,
+            completed_by_user_id=auth.user.id,
+            idempotency_key=idempotency_key,
+            **p.model_dump(exclude={"completed_at"}),
+        )
     )
     db.commit()
     db.refresh(chore)

@@ -19,16 +19,16 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 0001 builds a new database from the current models, so the column is
-    # already there on a fresh install.
-    columns = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("chore_completions")}
-    if "idempotency_key" in columns:
-        return
-
-    op.add_column("chore_completions", sa.Column("idempotency_key", sa.String(128), nullable=True))
-    op.create_index(
-        "ix_chore_completions_idempotency_key", "chore_completions", ["idempotency_key"], unique=True
-    )
+    # 0001 builds a new database from the current models, so both are already
+    # there on a fresh install. After an interrupted upgrade only one can be.
+    db = sa.inspect(op.get_bind())
+    if "idempotency_key" not in {c["name"] for c in db.get_columns("chore_completions")}:
+        op.add_column(
+            "chore_completions", sa.Column("idempotency_key", sa.String(128), nullable=True)
+        )
+    index = "ix_chore_completions_idempotency_key"
+    if index not in {i["name"] for i in db.get_indexes("chore_completions")}:
+        op.create_index(index, "chore_completions", ["idempotency_key"], unique=True)
 
 
 def downgrade() -> None:

@@ -339,6 +339,50 @@ def test_chore_completion_replay_needs_access(client) -> None:
     assert r.status_code == 403
 
 
+def _complete_meanwhile(client, monkeypatch, module, url, **kwargs) -> None:
+    """Let another request complete it while the next one is halfway."""
+    from tangible.models.base import completion_time
+
+    def interrupted(done_at):
+        monkeypatch.setattr(module, "completion_time", completion_time)
+        assert client.post(url, **kwargs).status_code == 200
+        return completion_time(done_at)
+
+    monkeypatch.setattr(module, "completion_time", interrupted)
+
+
+@pytest.mark.parametrize("interval", [None, 7])
+def test_chore_completed_twice_at_the_same_moment(client, monkeypatch, interval) -> None:
+    from tangible.api import chores
+
+    cid = _setup(client, "racer")
+    chore = _new_chore(client, cid, interval_days=interval, next_due_at=_ago(days=1).isoformat())
+    url = f"/api/chores/{chore['id']}/complete"
+    _complete_meanwhile(client, monkeypatch, chores, url)
+    assert client.post(url).status_code == 409
+    assert len(client.get(f"/api/chores/{chore['id']}/history").json()) == 1
+
+    # The same completion twice is not a conflict.
+    chore = _new_chore(client, cid, interval_days=interval, next_due_at=_ago(days=1).isoformat())
+    url = f"/api/chores/{chore['id']}/complete"
+    headers = {"Idempotency-Key": "twice"}
+    _complete_meanwhile(client, monkeypatch, chores, url, headers=headers)
+    assert client.post(url, headers=headers).status_code == 200
+    assert len(client.get(f"/api/chores/{chore['id']}/history").json()) == 1
+
+
+def test_task_completed_twice_at_the_same_moment(client, monkeypatch) -> None:
+    from tangible.api import tasks
+
+    cid = _setup(client, "racer")
+    task = client.post(f"/api/collections/{cid}/tasks", json={"title": "Fix tap"}).json()
+    url = f"/api/tasks/{task['id']}/complete"
+    first = _ago(hours=5).isoformat()
+    _complete_meanwhile(client, monkeypatch, tasks, url, json={"completed_at": first})
+    assert client.post(url).status_code == 409
+    assert _when(client.get(f"/api/tasks/{task['id']}").json()["completed_at"]) == _when(first)
+
+
 def test_late_completion_does_not_undo_a_newer_one(client) -> None:
     """Somebody else did the chore while the phone was offline."""
     cid = _setup(client, "couple")

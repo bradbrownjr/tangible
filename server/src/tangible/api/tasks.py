@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session as DBSession
 
 from tangible.auth.deps import AuthContext, collection_role, require_user
@@ -240,8 +240,17 @@ def complete_task(
             status_code=status.HTTP_409_CONFLICT, detail="Task already completed"
         )
     done_at = payload.completed_at if payload else None
-    task.completed_at = completion_time(done_at)
-    task.completed_by_user_id = auth.user.id
+    # Only if nobody completed it since it was read above.
+    updated = db.execute(
+        update(StandaloneTask)
+        .where(StandaloneTask.id == task_id, StandaloneTask.completed_at.is_(None))
+        .values(completed_at=completion_time(done_at), completed_by_user_id=auth.user.id)
+        .execution_options(synchronize_session=False)
+    )
+    if updated.rowcount == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Task already completed"
+        )
     db.commit()
     db.refresh(task)
     return StandaloneTaskRead.model_validate(task)
