@@ -8,6 +8,7 @@ import io.github.bradbrownjr.tangible.data.auth.SignInStep
 import io.github.bradbrownjr.tangible.data.auth.normalizedBaseUrl
 import io.github.bradbrownjr.tangible.data.sync.MutationDrainerWorker
 import io.github.bradbrownjr.tangible.data.sync.SyncWorker
+import io.github.bradbrownjr.tangible.data.sync.ThumbnailWorker
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -53,6 +54,7 @@ class AuthRepository @Inject constructor(
         username: String,
     ) = withContext(NonCancellable) {
         // It may be another account, or the same name on another server.
+        ThumbnailWorker.cancel(context)
         data.clear()
         session.save(base, signedIn.token, username, signedIn.userId)
         // Send anything that was still queued when this account was signed out.
@@ -65,6 +67,7 @@ class AuthRepository @Inject constructor(
     /** Finishes even though signing out closes the screen that called it. */
     suspend fun logout() = withContext(NonCancellable) {
         session.clear()
+        ThumbnailWorker.cancel(context)
         data.clear()
     }
 }

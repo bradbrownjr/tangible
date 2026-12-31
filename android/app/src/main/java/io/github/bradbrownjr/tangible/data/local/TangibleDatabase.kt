@@ -182,6 +182,17 @@ interface ItemDao {
     @Query("DELETE FROM items WHERE collection_id = :collectionId AND archived_at IS NULL")
     suspend fun deleteIn(collectionId: String)
 
+    /** The main photo of every item, the newest first, and those of archived items last. */
+    @Query("SELECT primary_photo_id FROM items WHERE primary_photo_id IS NOT NULL ORDER BY archived_at IS NOT NULL, primary_photo_id DESC")
+    suspend fun mainPhotoIds(): List<String>
+
+    /** For a photo that was deleted. The next refresh brings the item's new main photo. */
+    @Query("UPDATE items SET primary_photo_id = NULL WHERE primary_photo_id = :photoId")
+    suspend fun forgetPhoto(photoId: String)
+
+    @Query("UPDATE items SET primary_photo_id = :photoId WHERE id = :id")
+    suspend fun setMainPhoto(id: String, photoId: String?)
+
     @Query("DELETE FROM items WHERE id = :id")
     suspend fun delete(id: String)
 

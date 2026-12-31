@@ -24,6 +24,7 @@ class ServerData @Inject constructor(
     private val chores: ChoreRepository,
     private val tasks: TaskRepository,
     private val alerts: AlertRepository,
+    private val thumbnails: ThumbnailRepository,
 ) {
     /** Copies it all again, or as much as the server gives. Throws if that is not everything. */
     suspend fun refresh() {
@@ -44,7 +45,10 @@ class ServerData @Inject constructor(
     /** Another account must never see it, so call this whenever the account can change. */
     @OptIn(ExperimentalCoilApi::class)
     suspend fun clear() = withContext(Dispatchers.IO) {
-        copy.startOver { db.clearServerData() }
+        copy.startOver {
+            db.clearServerData()
+            thumbnails.clear()
+        }
         images.memoryCache?.clear()
         images.diskCache?.clear()
     }

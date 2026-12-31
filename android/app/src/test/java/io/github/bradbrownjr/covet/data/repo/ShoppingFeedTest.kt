@@ -1,6 +1,7 @@
 package io.github.bradbrownjr.tangible.data.repo
 
 import io.github.bradbrownjr.tangible.data.newId
+import io.github.bradbrownjr.tangible.data.remote.PhotoDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.ShoppingSourceDto
@@ -58,6 +59,14 @@ class ShoppingFeedTest {
         assertEquals("groceries", lists.listFor("shared")?.slug)
         assertEquals("books", (lists - lists[1]).listFor("shared")?.slug)
         assertEquals(null, emptyList<UserListTypeDto>().listFor("c-books"))
+    }
+
+    @Test fun `the main photo is shown before the list of photos is saved`() {
+        assertEquals(listOf("p1"), emptyList<PhotoDto>().withMain("i", "p1").map { it.id })
+        val both = emptyList<PhotoDto>().withMain("i", "p2").withMain("i", "p1")
+        assertEquals(listOf("p1", "p2"), both.map { it.id })
+        assertEquals(both, both.withMain("i", "p2"))
+        assertEquals(both, both.withMain("i", null))
     }
 
     @Test fun `new ids have the format the server accepts`() {

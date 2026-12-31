@@ -34,7 +34,7 @@ class SyncWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         // Signing in starts it again.
         if (!session.isLoggedIn()) return Result.success()
-        return try {
+        val result = try {
             data.refresh()
             Result.success()
         } catch (e: CancellationException) {
@@ -43,6 +43,9 @@ class SyncWorker @AssistedInject constructor(
             // Not retry(): its waits grow to hours, and the next run is minutes away.
             Result.failure()
         }
+        // Also after a failure, which can be about something else than the items.
+        ThumbnailWorker.enqueue(applicationContext)
+        return result
     }
 
     companion object {

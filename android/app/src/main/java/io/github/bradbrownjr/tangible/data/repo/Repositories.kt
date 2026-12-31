@@ -320,13 +320,24 @@ class PhotoRepository @Inject constructor(
     private val api: TangibleApi,
     private val saved: SavedReplies,
     private val copy: SavedCopy,
+    private val items: ItemDao,
 ) {
-    fun observe(itemId: String): Flow<List<PhotoDto>> = saved.observe(key(itemId), PhotoDto::class.java)
+    /** The list is saved once the item was opened. Before that, only its main photo is known. */
+    fun observe(itemId: String): Flow<List<PhotoDto>> =
+        combine(saved.observe(key(itemId), PhotoDto::class.java), items.observe(itemId)) { photos, item ->
+            photos.withMain(itemId, item?.primaryPhotoId)
+        }.distinctUntilChanged()
 
     suspend fun refresh(itemId: String) =
-        copy.refresh({ api.listPhotos(itemId) }) { saved.save(key(itemId), PhotoDto::class.java, it) }
+        copy.refresh({ api.listPhotos(itemId) }) { photos ->
+            saved.save(key(itemId), PhotoDto::class.java, photos)
+            // The saved item can be older, and its photo may be gone.
+            items.setMainPhoto(itemId, photos.find { it.is_primary }?.id)
+        }
 
     suspend fun delete(itemId: String, photoId: String) = copy.change({ api.deletePhoto(photoId) }) {
+        // First, or observe() adds the photo to the list again.
+        items.forgetPhoto(photoId)
         saved.update(key(itemId), PhotoDto::class.java) { photos -> photos.filter { it.id != photoId } }
     }
 
@@ -338,6 +349,16 @@ class PhotoRepository @Inject constructor(
 
     private fun key(itemId: String) = "photos:$itemId"
 }
+
+/** Adds the item's main photo if the list does not have it. */
+internal fun List<PhotoDto>.withMain(itemId: String, mainId: String?): List<PhotoDto> =
+    if (mainId == null || any { it.id == mainId }) this
+    else listOf(
+        PhotoDto(
+            id = mainId, item_id = itemId, sha256 = "", mime_type = "image/jpeg", byte_size = 0,
+            sort_order = 0, is_primary = true, created_at = "",
+        ),
+    ) + this
 
 @Singleton
 class LocationRepository @Inject constructor(

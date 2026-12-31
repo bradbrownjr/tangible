@@ -422,6 +422,14 @@ Forms send only the fields that differ from what they opened with (`putChanged`,
 `ItemRepository.refreshIn` reads page by page. A single request silently cuts off
 large collections.
 
+Thumbnails are downloaded by `ThumbnailWorker`, never during a sync. Keep its charging
+and unmetered constraints: Android gives an app as little as ten minutes of background
+time in hours, and sending queued changes has to fit in the same time. Keep them out
+of Coil's cache too, which would download all of them again when they do not fit.
+
+An entry whose `list_type` is not the slug of one of the user's lists is never shown.
+Take the list from `listFor()` or from the open list, never a fixed name.
+
 In the shopping feed, only `source.kind == "depleted_item"` means an out-of-stock
 item. Entries people add can have a `source.item_id` too.
 
@@ -703,7 +711,7 @@ the affected file column is preserved.**
 | Android collections / items list / add / edit / delete | `android/.../ui/screen/collections/CollectionsTabsScreen.kt`, `ui/screen/item/{ItemDetailScreen,ItemForm}.kt` | `CollectionsTabsViewModel`, `ItemDetailViewModel`, `changesSince`, `rebase` |
 | Android pull-to-refresh | `android/.../ui/screen/{collections/CollectionsTabsScreen,grocery/ShoppingListScreen}.kt` | `PullToRefreshBox`, `refresh()`, `refreshing` |
 | Android barcode scanner | `android/.../ui/screen/scan/ScannerScreen.kt` | CameraX + ML Kit `BarcodeScanning` |
-| Android saved data (offline reads, search) | `android/.../data/local/{TangibleDatabase,Mappers,SavedReplies}.kt`, `di/DatabaseModule.kt`, `data/repo/{Repositories,ServerData,SavedCopy,ItemSearch}.kt`, `data/remote/ServerStatus.kt`, `ui/Offline.kt` | `observe()`, `refresh()`, `replaceIn`, `clearServerData`, `ServerStatus.offline`, `OfflineBanner`, `searchSaved`, Coil `respectCacheHeaders(false)` |
+| Android saved data (offline reads, search) | `android/.../data/local/{TangibleDatabase,Mappers,SavedReplies}.kt`, `di/DatabaseModule.kt`, `data/repo/{Repositories,ServerData,SavedCopy,ItemSearch}.kt`, `data/remote/ServerStatus.kt`, `ui/Offline.kt` | `observe()`, `refresh()`, `replaceIn`, `clearServerData`, `ServerStatus.offline`, `OfflineBanner`, `searchSaved`, Coil `respectCacheHeaders(false)`, `ThumbnailWorker`, `ThumbnailStore`, `withMain` |
 | Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waiting` shows sent-later changes as made; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005), `chore_completions.idempotency_key` (0006), `completed_at` on completing a chore or task, `ShoppingItemCreate.id` + `_find_added` |
 | Android chores, tasks, scoreboard, alerts | `android/.../data/repo/TaskRepositories.kt`, `ui/screen/{maintenance/MaintenanceScreen,chores/ChoresScreen,alerts/AlertsScreen}.kt`, chores icon in `ui/screen/collections/CollectionsTabsScreen.kt` | `withCompletions`, `canComplete`, `within`, `choreChanged`, `taskClosed`, `onNavigateToChores` |
 | Android sync worker (every 15 min, after signing in, after sending queued changes) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `runNow`, `UNIQUE_NAME`, `KEEP` policy, `ServerData.refresh` |

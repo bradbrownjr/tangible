@@ -246,6 +246,12 @@ write a guess to the saved copy, so a refused change undoes itself.
 Never show a spinner instead of saved data, and never close a dialog before the
 server has accepted what was typed in it. Its button is disabled while it sends.
 
+A photo is shown with its thumbnail from `ThumbnailRepository` until it has loaded, and
+instead of it when it can't be loaded (`PhotoImage` in `ItemDetailScreen.kt`).
+
+A sheet that covers its page has to contain everything the page offers. Its buttons
+stay below the scrolling part, so that they are always in view.
+
 `ServerStatus` decides what "offline" means, from the app's own requests. Do not
 use Android's network state for it: the phone can be online while a server at
 home does not answer.

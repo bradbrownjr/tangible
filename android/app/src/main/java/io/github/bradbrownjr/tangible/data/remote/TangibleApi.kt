@@ -2,6 +2,7 @@ package io.github.bradbrownjr.tangible.data.remote
 
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -246,6 +247,9 @@ interface TangibleApi {
         @Path("id") itemId: String,
         @Part file: MultipartBody.Part,
     ): List<PhotoDto>
+
+    @GET("photos/{id}/thumbnail")
+    suspend fun getThumbnail(@Path("id") id: String): ResponseBody
 
     @DELETE("photos/{id}")
     suspend fun deletePhoto(@Path("id") id: String)

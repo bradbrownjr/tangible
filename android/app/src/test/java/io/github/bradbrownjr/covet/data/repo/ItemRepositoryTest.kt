@@ -38,6 +38,9 @@ private class FakeItemDao : ItemDao {
     override suspend fun deleteIn(collectionId: String) {
         synchronized(this) { rows.values.removeAll { it.collectionId == collectionId && it.archivedAt == null } }
     }
+    override suspend fun mainPhotoIds() = rows.values.mapNotNull { it.primaryPhotoId }
+    override suspend fun forgetPhoto(photoId: String) = Unit
+    override suspend fun setMainPhoto(id: String, photoId: String?) = Unit
     override suspend fun delete(id: String) { rows.remove(id) }
     override suspend fun clear() = rows.clear()
 }

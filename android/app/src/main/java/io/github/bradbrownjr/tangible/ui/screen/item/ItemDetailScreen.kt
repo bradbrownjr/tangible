@@ -36,6 +36,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.remote.ItemDto
@@ -47,6 +48,7 @@ import io.github.bradbrownjr.tangible.data.repo.ItemRepository
 import io.github.bradbrownjr.tangible.data.repo.LocationRepository
 import io.github.bradbrownjr.tangible.data.repo.BundleRepository
 import io.github.bradbrownjr.tangible.data.repo.PhotoRepository
+import io.github.bradbrownjr.tangible.data.repo.ThumbnailRepository
 import io.github.bradbrownjr.tangible.nfc.NfcManager
 import io.github.bradbrownjr.tangible.ui.ChangeError
 import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
@@ -67,6 +69,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import javax.inject.Inject
 
 data class ItemDetailUi(
@@ -93,6 +96,7 @@ class ItemDetailViewModel @Inject constructor(
     private val photos: PhotoRepository,
     private val locations: LocationRepository,
     private val bundles: BundleRepository,
+    private val thumbnails: ThumbnailRepository,
     serverStatus: ServerStatus,
     savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -189,6 +193,9 @@ class ItemDetailViewModel @Inject constructor(
 
     fun clearError() = _state.update { it.copy(error = null) }
 
+    /** The saved thumbnail of the photo. The file may not exist. */
+    fun thumbnail(photo: PhotoDto): File = thumbnails.file(photo.id)
+
     fun openFullScreen(photo: PhotoDto) = _state.update { it.copy(fullScreenPhoto = photo) }
 
     fun closeFullScreen() = _state.update { it.copy(fullScreenPhoto = null) }
@@ -284,12 +291,7 @@ fun ItemDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = "http://localhost/api/photos/${photo.id}/download",
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    PhotoImage(photo, vm.thumbnail(photo), ContentScale.Fit)
                     IconButton(
                         onClick = vm::closeFullScreen,
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
@@ -305,7 +307,7 @@ fun ItemDetailScreen(
     if (s.editing) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val scope = rememberCoroutineScope()
-        EditItemSheet(s, vm, sheetState, scope, onBack)
+        EditItemSheet(s, vm, sheetState, scope, onAddPhoto = { galleryLauncher.launch("image/*") }, onBack = onBack)
     }
 }
 
@@ -318,15 +320,7 @@ private fun DetailView(s: ItemDetailUi, vm: ItemDetailViewModel, onAddPhoto: () 
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        PhotoStrip(
-            photos = s.photos,
-            loading = s.photosLoading,
-            onPhotoClick = vm::openFullScreen,
-            onPhotoDelete = { photo ->
-                if (photo.id.isNotEmpty()) vm.deletePhoto(photo.id)
-            },
-            onAddPhoto = onAddPhoto,
-        )
+        ItemPhotos(s, vm, onAddPhoto)
 
         Column(
             modifier = Modifier.padding(16.dp),
@@ -350,28 +344,47 @@ private fun DetailView(s: ItemDetailUi, vm: ItemDetailViewModel, onAddPhoto: () 
                 Text(stringResource(R.string.notes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(it, style = MaterialTheme.typography.bodyMedium)
             }
-            if (s.bundles.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.manuals), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                s.bundles.forEach { b ->
-                    Text(b.title, style = MaterialTheme.typography.bodyMedium)
-                    if (!b.description.isNullOrBlank()) {
-                        Text(b.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (b.assets.isNotEmpty()) {
-                        Text(
-                            pluralStringResource(R.plurals.asset_count, b.assets.size, b.assets.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            ManualsAndNfc(s, item)
+        }
+    }
+}
+
+@Composable
+private fun ItemPhotos(s: ItemDetailUi, vm: ItemDetailViewModel, onAddPhoto: () -> Unit) {
+    PhotoStrip(
+        photos = s.photos,
+        loading = s.photosLoading,
+        thumbnail = vm::thumbnail,
+        onPhotoClick = vm::openFullScreen,
+        onPhotoDelete = { photo ->
+            if (photo.id.isNotEmpty()) vm.deletePhoto(photo.id)
+        },
+        onAddPhoto = onAddPhoto,
+    )
+}
+
+@Composable
+private fun ManualsAndNfc(s: ItemDetailUi, item: ItemDto) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (s.bundles.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.manuals), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            s.bundles.forEach { b ->
+                Text(b.title, style = MaterialTheme.typography.bodyMedium)
+                if (!b.description.isNullOrBlank()) {
+                    Text(b.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (b.assets.isNotEmpty()) {
+                    Text(
+                        pluralStringResource(R.plurals.asset_count, b.assets.size, b.assets.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-
-            // NFC tag write
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            NfcWriteSection(itemId = item.id)
         }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        NfcWriteSection(itemId = item.id)
     }
 }
 
@@ -457,9 +470,24 @@ private fun NfcWriteSection(itemId: String) {
     }
 }
 
+/** The photo, or its thumbnail while it is loading and when it cannot be loaded. */
+@Composable
+private fun PhotoImage(photo: PhotoDto, thumbnail: File, contentScale: ContentScale) {
+    val small = rememberAsyncImagePainter(thumbnail, contentScale = contentScale)
+    AsyncImage(
+        model = "http://localhost/api/photos/${photo.id}/download",
+        contentDescription = null,
+        placeholder = small,
+        error = small,
+        contentScale = contentScale,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
 @Composable
 private fun PhotoStrip(
     photos: List<PhotoDto>,
+    thumbnail: (PhotoDto) -> File,
     loading: Boolean,
     onPhotoClick: (PhotoDto) -> Unit,
     onPhotoDelete: (PhotoDto) -> Unit,
@@ -479,12 +507,7 @@ private fun PhotoStrip(
                     .size(108.dp)
                     .clickable { onPhotoClick(photo) },
             ) {
-                AsyncImage(
-                    model = "http://localhost/api/photos/${photo.id}/download",
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                PhotoImage(photo, thumbnail(photo), ContentScale.Crop)
                 IconButton(
                     onClick = { onPhotoDelete(photo) },
                     modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
@@ -542,6 +565,7 @@ private fun EditItemSheet(
     vm: ItemDetailViewModel,
     sheetState: SheetState,
     scope: CoroutineScope,
+    onAddPhoto: () -> Unit,
     onBack: () -> Unit,
 ) {
     var locationMenuOpen by remember { mutableStateOf(false) }
@@ -566,9 +590,9 @@ private fun EditItemSheet(
     ) {
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -578,6 +602,8 @@ private fun EditItemSheet(
                 modifier = Modifier.padding(bottom = 4.dp),
             )
             if (s.error == null) OfflineBanner() else ChangeError(s.error)
+            // The sheet covers the page, which has these three as well.
+            ItemPhotos(s, vm, onAddPhoto)
             OutlinedTextField(
                 value = s.form.brand,
                 onValueChange = { vm.edit { copy(brand = it) } },
@@ -676,27 +702,29 @@ private fun EditItemSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            s.item?.let { ManualsAndNfc(s, it) }
+        }
+        // Always in view, however long the form is.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = vm::save,
+                enabled = !s.saving && s.form.title.isNotBlank(),
+                modifier = Modifier.weight(1f),
             ) {
-                Button(
-                    onClick = vm::save,
-                    enabled = !s.saving && s.form.title.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (s.saving) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text(stringResource(R.string.save))
-                    }
+                if (s.saving) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(stringResource(R.string.save))
                 }
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
+            }
+            OutlinedButton(
+                onClick = onBack,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.cancel))
             }
         }
     }

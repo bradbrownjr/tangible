@@ -50,7 +50,7 @@ right:
 | Icon | Action |
 |---|---|
 | **Pencil** | Open the item in **edit mode** directly |
-| **Shopping cart** | Put the item on the shopping list. **Copy** adds a separate entry. **Move** marks the item as depleted, which puts it on every list. |
+| **Shopping cart** | Put the item on the shopping list. **Copy** adds a separate entry to the list that belongs to the collection, or else to Groceries, or else to your first list. The app names the list before you confirm. **Move** marks the item as depleted, which puts it on every list. |
 | **Trash** | Delete the item permanently (asks for confirmation) |
 
 Tapping the item's **title / text area** (short tap) opens the item in
@@ -122,13 +122,14 @@ Tap the **+** (FAB) to open the **Add item** dialog.
 
 Tap any item row or card to open its detail screen.
 
-- The **photo strip** at the top shows all attached photos.
+- The **photo strip** at the top shows all attached photos. Manuals and the button to
+  write an NFC tag are at the bottom.
   - Tap a photo to view it full-screen.
   - Tap the **trash** icon on a thumbnail to delete that photo.
   - Tap the **camera+** card to pick a photo from your gallery and upload it.
 - Tap the **pencil icon** to edit all item fields (title, subtitle, notes,
   condition, quantity, price, currency, location).
-- Tap **Save** (floppy disk icon) to commit edits to the server.
+- Tap **Save** at the bottom to send your edits to the server.
 
 ---
 
@@ -239,8 +240,8 @@ tells you that you are looking at the saved copy.
 | Works from the saved copy | Needs a connection |
 |---|---|
 | Collections and their items | Archived items you have not opened |
-| Item details, locations and manuals | Photos you have not opened yet |
-| Photos you have opened before | Barcode lookup |
+| Item details, locations and manuals | Other photos you have not opened yet |
+| Photos you have opened before, and a small version of each item's main photo | Barcode lookup |
 | Shopping lists, stores and aisles | |
 | Chores, tasks, the scoreboard and alerts | |
 | Search on the Home tab, except for tags and the text of attached files | |
@@ -248,6 +249,11 @@ tells you that you are looking at the saved copy.
 The copy is updated when you open or pull down a screen, right after you sign in,
 and every 15 minutes in the background while the phone is online. It is deleted
 when you sign out.
+
+The small photos are downloaded in the background, only while the phone is charging
+and on a connection without a data limit, such as Wi-Fi. That is about one photo a
+second, so a large collection takes a while the first time. They use at most 100 MB,
+and the newest photos come first.
 
 These changes are saved on the phone when the server can't be reached:
 

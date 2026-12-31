@@ -1919,11 +1919,10 @@ Shipped in v0.28.0:
   off a list. The app chooses the ID of a new entry, so it can be checked off or
   deleted before the server has it.
 
-Remaining:
+Shipped in v0.29.0:
 
-- **Photos ahead of time** `[sonnet]` : download item thumbnails during
-  `ServerData.refresh()`, with a set limit on the space they use. Today a photo is
-  only there if it was opened before.
+- **Photos ahead of time**: a thumbnail of each item's main photo, at most 100 MB,
+  downloaded after a sync while the phone is charging and on an unmetered connection.
 
 ---
 
