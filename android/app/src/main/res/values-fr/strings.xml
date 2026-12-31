@@ -347,4 +347,8 @@
     <string name="chore_added_later">Serveur injoignable. « %s » sera ajoutée dès qu\'il répondra à nouveau.</string>
     <string name="offline_nothing_saved">Le serveur est injoignable et rien n\'est enregistré sur ce téléphone pour cette page.</string>
     <string name="offline_not_saved">Le serveur est injoignable, rien n\'a donc été enregistré. Réessayez une fois connecté.</string>
+    <string name="copy">Copier</string>
+    <string name="cd_add_to_list">Ajouter à la liste de courses</string>
+    <string name="add_to_list_confirm">Mettre « %1$s » sur une liste de courses ?\n\nCopier ajoute une entrée distincte à votre liste « %2$s ». Déplacer marque l\'article comme épuisé, ce qui le place sur toutes les listes.</string>
+    <string name="add_to_list_none">Vous n\'avez pas encore de liste. Créez-en d\'abord une dans l\'onglet Listes.</string>
 </resources>

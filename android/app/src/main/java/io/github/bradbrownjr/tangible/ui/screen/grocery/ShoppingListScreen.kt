@@ -154,7 +154,7 @@ class ShoppingListViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            shoppingRepo.observeListTypes().collect { types -> _state.update { it.copy(customListTypes = types) } }
+            shoppingRepo.observeListTypes().collect { types -> _state.update { it.copy(customListTypes = types.orEmpty()) } }
         }
         viewModelScope.launch {
             shoppingRepo.observeStores().collect { stores -> _state.update { it.copy(stores = stores) } }

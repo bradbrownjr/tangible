@@ -347,4 +347,8 @@
     <string name="chore_added_later">Server nicht erreichbar. „%s“ wird hinzugefügt, sobald er wieder erreichbar ist.</string>
     <string name="offline_nothing_saved">Der Server ist nicht erreichbar, und auf diesem Telefon ist hierfür nichts gespeichert.</string>
     <string name="offline_not_saved">Der Server ist nicht erreichbar, daher wurde das nicht gespeichert. Versuche es erneut, wenn du verbunden bist.</string>
+    <string name="copy">Kopieren</string>
+    <string name="cd_add_to_list">Zur Einkaufsliste hinzufügen</string>
+    <string name="add_to_list_confirm">„%1$s“ auf eine Einkaufsliste setzen?\n\nKopieren fügt deiner Liste „%2$s“ einen eigenen Eintrag hinzu. Verschieben markiert den Artikel als verbraucht, dadurch steht er auf jeder Liste.</string>
+    <string name="add_to_list_none">Du hast noch keine Liste. Erstelle zuerst eine im Tab „Listen“.</string>
 </resources>

@@ -386,9 +386,10 @@
     <string name="offline_nothing_saved">Can\'t reach your server, and nothing is saved on this phone to show here.</string>
     <string name="offline_not_saved">Can\'t reach your server, so this wasn\'t saved. Try again when you\'re connected.</string>
     <string name="brand" tools:ignore="MissingTranslation">Brand</string>
-    <string name="copy" tools:ignore="MissingTranslation">Copy</string>
-    <string name="cd_add_to_list" tools:ignore="MissingTranslation">Add to shopping list</string>
-    <string name="add_to_list_confirm" tools:ignore="MissingTranslation">Add \"%s\" to the shopping list?\n\nCopy keeps it in your collection. Move also marks it as depleted.</string>
+    <string name="copy">Copy</string>
+    <string name="cd_add_to_list">Add to shopping list</string>
+    <string name="add_to_list_confirm">Put \"%1$s\" on a shopping list?\n\nCopy adds a separate entry to your list \"%2$s\". Move marks the item as depleted, which puts it on every list.</string>
+    <string name="add_to_list_none">You don\'t have a list yet. Create one on the Lists tab first.</string>
     <string name="delete_item_confirm" tools:ignore="MissingTranslation">Delete \"%s\"? This cannot be undone.</string>
     <string name="no_search_results" tools:ignore="MissingTranslation">No items match your search.</string>
     <!-- Chores -->

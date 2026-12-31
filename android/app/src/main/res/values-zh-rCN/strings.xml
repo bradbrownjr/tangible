@@ -342,4 +342,8 @@
     <string name="chore_added_later">无法连接到服务器。恢复连接后将添加“%s”。</string>
     <string name="offline_nothing_saved">无法连接到服务器，此手机上也没有可在此显示的已保存内容。</string>
     <string name="offline_not_saved">无法连接到服务器，因此未保存。请在连接后重试。</string>
+    <string name="copy">复制</string>
+    <string name="cd_add_to_list">添加到购物清单</string>
+    <string name="add_to_list_confirm">将“%1$s”放入购物清单？\n\n“复制”会在列表“%2$s”中添加一个单独的条目。“移动”会将物品标记为已耗尽，使其出现在所有列表中。</string>
+    <string name="add_to_list_none">您还没有列表。请先在“列表”标签页中创建一个。</string>
 </resources>

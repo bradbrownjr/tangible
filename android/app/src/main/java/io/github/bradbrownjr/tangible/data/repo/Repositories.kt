@@ -434,7 +434,8 @@ class ShoppingRepository @Inject constructor(
         dao.replaceIn(listType, entries.mapIndexed { index, entry -> entry.toEntity(listType, index) })
     }
 
-    fun observeListTypes(): Flow<List<UserListTypeDto>> = saved.observe("list_types", UserListTypeDto::class.java)
+    /** Null until the lists were loaded once. */
+    fun observeListTypes(): Flow<List<UserListTypeDto>?> = saved.observeOrNull("list_types", UserListTypeDto::class.java)
 
     suspend fun refreshListTypes(): List<UserListTypeDto> =
         copy.refresh(api::listUserListTypes) { saved.save("list_types", UserListTypeDto::class.java, it) }
@@ -459,7 +460,7 @@ class ShoppingRepository @Inject constructor(
         brand: String? = null,
         notes: String? = null,
         categorySlug: String? = null,
-        listType: String = "groceries",
+        listType: String,
     ) {
         val new = ShoppingItemCreateRequest(
             id = newId(),
@@ -605,6 +606,13 @@ class ShoppingRepository @Inject constructor(
     suspend fun reorderAisles(storeId: String, aisleIds: List<String>) =
         copy.change({ api.reorderShoppingAisles(storeId, aisleIds) })
 }
+
+/**
+ * The list an item of the collection is copied to: the one made together with it,
+ * or else Groceries, or else the first. Null if the account has no lists.
+ */
+internal fun List<UserListTypeDto>.listFor(collectionId: String): UserListTypeDto? =
+    find { it.linked_collection_id == collectionId } ?: find { it.slug == "groceries" } ?: firstOrNull()
 
 /** Puts an entry the server added on its saved list. Call it inside [SavedCopy.change]. */
 internal suspend fun ShoppingFeedItemDao.addNew(entry: ShoppingItemReadDto) {

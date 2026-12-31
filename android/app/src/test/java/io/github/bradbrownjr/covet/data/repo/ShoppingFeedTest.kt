@@ -4,6 +4,7 @@ import io.github.bradbrownjr.tangible.data.newId
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.ShoppingSourceDto
+import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
 import io.github.bradbrownjr.tangible.data.sync.ADD_SHOPPING_ENTRY
 import io.github.bradbrownjr.tangible.data.sync.DELETE_SHOPPING_ENTRY
 import io.github.bradbrownjr.tangible.data.sync.MARK_IN_STOCK
@@ -47,6 +48,16 @@ class ShoppingFeedTest {
 
     @Test fun `an entry the server has is not shown twice`() {
         assertEquals(1, listOf(entry("apples")).withWaiting(listOf(added("apples"))).size)
+    }
+
+    @Test fun `an item is copied to a list that exists`() {
+        fun list(slug: String, collection: String? = null) =
+            UserListTypeDto(id = slug, slug = slug, label = slug, linked_collection_id = collection)
+        val lists = listOf(list("books", "c-books"), list("groceries", "c-food"), list("hardware"))
+        assertEquals("books", lists.listFor("c-books")?.slug)
+        assertEquals("groceries", lists.listFor("shared")?.slug)
+        assertEquals("books", (lists - lists[1]).listFor("shared")?.slug)
+        assertEquals(null, emptyList<UserListTypeDto>().listFor("c-books"))
     }
 
     @Test fun `new ids have the format the server accepts`() {

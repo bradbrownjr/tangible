@@ -347,4 +347,8 @@
     <string name="chore_added_later">No se puede conectar con tu servidor. «%s» se añadirá cuando vuelva a estar disponible.</string>
     <string name="offline_nothing_saved">No se puede conectar con tu servidor y no hay nada guardado en este teléfono para mostrar aquí.</string>
     <string name="offline_not_saved">No se puede conectar con tu servidor, así que esto no se guardó. Inténtalo de nuevo cuando tengas conexión.</string>
+    <string name="copy">Copiar</string>
+    <string name="cd_add_to_list">Añadir a la lista de la compra</string>
+    <string name="add_to_list_confirm">¿Poner «%1$s» en una lista de la compra?\n\nCopiar añade una entrada aparte a tu lista «%2$s». Mover marca el artículo como agotado y así aparece en todas las listas.</string>
+    <string name="add_to_list_none">Todavía no tienes ninguna lista. Crea una primero en la pestaña Listas.</string>
 </resources>

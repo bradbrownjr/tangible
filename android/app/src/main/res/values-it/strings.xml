@@ -347,4 +347,8 @@
     <string name="chore_added_later">Server non raggiungibile. \"%s\" verrà aggiunta quando sarà di nuovo raggiungibile.</string>
     <string name="offline_nothing_saved">Il server non è raggiungibile e su questo telefono non c\'è nulla di salvato da mostrare qui.</string>
     <string name="offline_not_saved">Il server non è raggiungibile, quindi la modifica non è stata salvata. Riprova quando sei connesso.</string>
+    <string name="copy">Copia</string>
+    <string name="cd_add_to_list">Aggiungi alla lista della spesa</string>
+    <string name="add_to_list_confirm">Mettere \"%1$s\" in una lista della spesa?\n\nCopia aggiunge una voce separata alla tua lista \"%2$s\". Sposta segna l\'articolo come esaurito, così compare in tutte le liste.</string>
+    <string name="add_to_list_none">Non hai ancora una lista. Creane prima una nella scheda Liste.</string>
 </resources>

@@ -340,4 +340,8 @@
     <string name="chore_added_later">サーバーに接続できません。「%s」は接続できるようになったら追加されます。</string>
     <string name="offline_nothing_saved">サーバーに接続できません。このスマートフォンには、ここに表示できる保存データがありません。</string>
     <string name="offline_not_saved">サーバーに接続できないため、保存されませんでした。接続できるときにもう一度お試しください。</string>
+    <string name="copy">コピー</string>
+    <string name="cd_add_to_list">買い物リストに追加</string>
+    <string name="add_to_list_confirm">「%1$s」を買い物リストに入れますか？\n\n「コピー」はリスト「%2$s」に別の項目を追加します。「移動」はアイテムを在庫切れにし、すべてのリストに表示します。</string>
+    <string name="add_to_list_none">まだリストがありません。先に「リスト」タブで作成してください。</string>
 </resources>

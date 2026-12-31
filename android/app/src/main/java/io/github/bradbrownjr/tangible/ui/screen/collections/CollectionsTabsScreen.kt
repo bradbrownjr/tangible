@@ -49,6 +49,7 @@ import io.github.bradbrownjr.tangible.data.remote.ItemTemplateDto
 import io.github.bradbrownjr.tangible.data.remote.PairCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
 import io.github.bradbrownjr.tangible.data.repo.CategoryRepository
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
@@ -78,6 +79,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.input.KeyboardType
 import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
+import io.github.bradbrownjr.tangible.data.repo.listFor
 
 enum class ViewMode { LIST, GRID }
 
@@ -123,6 +125,8 @@ data class CollectionsTabsUi(
     val newItemAttrs: Map<String, String> = emptyMap(),
     val templatesByCollection: Map<String, List<ItemTemplateDto>> = emptyMap(),
     val viewMode: ViewMode = ViewMode.LIST,
+    /** Null until they were loaded once. */
+    val lists: List<UserListTypeDto>? = null,
 ) {
     /** These stay open when a change fails, and show the error themselves. */
     val inputDialogOpen: Boolean
@@ -158,6 +162,9 @@ class CollectionsTabsViewModel @Inject constructor(
                 _state.update { it.copy(presets = cats.filter { cat -> cat.parent_id == null }) }
             }
         }
+        viewModelScope.launch {
+            shoppingRepo.observeListTypes().collect { lists -> _state.update { it.copy(lists = lists) } }
+        }
         viewModelScope.launch { serverStatus.backOnline.collect { refresh() } }
         refresh()
     }
@@ -180,7 +187,7 @@ class CollectionsTabsViewModel @Inject constructor(
                             itemsRepo.refreshIn(id)
                             _state.update { it.copy(loaded = it.loaded + id) }
                         }
-                    } + suspend { categoryRepo.refresh() },
+                    } + suspend { categoryRepo.refresh() } + suspend { shoppingRepo.refreshListTypes(); Unit },
                 )
                 null
             } catch (e: CancellationException) {
@@ -294,24 +301,25 @@ class CollectionsTabsViewModel @Inject constructor(
         _state.value = _state.value.copy(pendingShoppingItem = null)
     }
 
-    fun executeAddToList(item: ItemDto) {
+    fun executeAddToList(item: ItemDto, list: UserListTypeDto) {
         _state.value = _state.value.copy(pendingShoppingItem = null)
-        change { addToList(item) }
+        change {
+            shoppingRepo.addItem(
+                collectionId = item.collection_id,
+                name = item.title,
+                quantity = item.quantity.coerceAtLeast(1),
+                brand = item.attrs["brand"] as? String,
+                notes = item.notes,
+                categorySlug = item.category_slug,
+                listType = list.slug,
+            )
+        }
     }
 
     fun executeMoveToList(item: ItemDto) {
         _state.value = _state.value.copy(pendingShoppingItem = null)
         change { shoppingRepo.moveItemToList(item.id) }
     }
-
-    private suspend fun addToList(item: ItemDto) = shoppingRepo.addItem(
-        collectionId = item.collection_id,
-        name = item.title,
-        quantity = item.quantity.coerceAtLeast(1),
-        brand = item.attrs["brand"] as? String,
-        notes = item.notes,
-        categorySlug = item.category_slug,
-    )
 
     // ---- Edit collection ----
     fun startEditCollection(coll: CollectionDto) {
@@ -926,13 +934,22 @@ private fun ConfirmDeleteDialog(s: CollectionsTabsUi, vm: CollectionsTabsViewMod
 @Composable
 private fun ConfirmAddToListDialog(s: CollectionsTabsUi, vm: CollectionsTabsViewModel) {
     val item = s.pendingShoppingItem ?: return
+    val list = s.lists?.listFor(item.collection_id)
     AlertDialog(
         onDismissRequest = vm::cancelAddToList,
         title = { Text(stringResource(R.string.cd_add_to_list)) },
-        text = { Text(stringResource(R.string.add_to_list_confirm, item.title)) },
+        text = {
+            Text(
+                when {
+                    s.lists == null -> stringResource(R.string.loading)
+                    list == null -> stringResource(R.string.add_to_list_none)
+                    else -> stringResource(R.string.add_to_list_confirm, item.title, list.label)
+                }
+            )
+        },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { vm.executeAddToList(item) }) {
+            if (list != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { vm.executeAddToList(item, list) }) {
                     Text(stringResource(R.string.copy))
                 }
                 TextButton(onClick = { vm.executeMoveToList(item) }) {
