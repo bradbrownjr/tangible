@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
 
 
 def _register(client, username, password="hunter22-secure"):
@@ -263,8 +265,136 @@ def test_chore_replay_key_does_not_expose_another_users_chore(client) -> None:
     assert "Private" not in r.text
 
 
-def test_idempotency_migration_upgrades_an_existing_database(tmp_path) -> None:
-    """0005 adds the column to a database from 0004 and keeps its chores."""
+def _ago(**kwargs) -> datetime:
+    return datetime.now(UTC) - timedelta(**kwargs)
+
+
+def _new_chore(client, cid, **fields) -> dict:
+    r = client.post(f"/api/collections/{cid}/chores", json={"name": "Water plants", **fields})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _when(iso: str) -> datetime:
+    return datetime.fromisoformat(iso)
+
+
+def test_chore_completed_offline_counts_from_when_it_was_done(client) -> None:
+    cid = _setup(client, "gardener")
+    chore = _new_chore(client, cid, interval_days=7, next_due_at=_ago(days=3).isoformat())
+    # An offset other than UTC must not shift it.
+    done = _ago(days=2).astimezone(timezone(timedelta(hours=-5)))
+
+    r = client.post(f"/api/chores/{chore['id']}/complete", json={"completed_at": done.isoformat()})
+
+    assert r.status_code == 200, r.text
+    assert _when(r.json()["last_completed_at"]) == done
+    assert _when(r.json()["next_due_at"]) == done + timedelta(days=7)
+    history = client.get(f"/api/chores/{chore['id']}/history").json()
+    assert [_when(h["completed_at"]) for h in history] == [done]
+
+
+def test_completion_time_is_never_in_the_future(client) -> None:
+    """The clock of a phone can be wrong."""
+    cid = _setup(client, "fastclock")
+    later = (datetime.now(UTC) + timedelta(days=400)).isoformat()
+    chore = _new_chore(client, cid, interval_days=7, next_due_at=_ago(days=1).isoformat())
+    done = client.post(f"/api/chores/{chore['id']}/complete", json={"completed_at": later}).json()
+    assert _when(done["last_completed_at"]) <= datetime.now(UTC)
+
+    task = client.post(f"/api/collections/{cid}/tasks", json={"title": "Fix tap"}).json()
+    done = client.post(f"/api/tasks/{task['id']}/complete", json={"completed_at": later}).json()
+    assert _when(done["completed_at"]) <= datetime.now(UTC)
+
+
+def test_chore_completion_replay_counts_once(client) -> None:
+    """The Android offline queue sends the same key again when it got no answer."""
+    cid = _setup(client, "sweeper")
+    for interval in (None, 1):
+        # Two days ago, so that a second completion would be due and be accepted.
+        chore = _new_chore(client, cid, interval_days=interval, next_due_at=_ago(days=5).isoformat())
+        url = f"/api/chores/{chore['id']}/complete"
+        body = {"completed_at": _ago(days=2).isoformat(), "notes": "done"}
+        headers = {"Idempotency-Key": f"key-{interval}"}
+        first = client.post(url, json=body, headers=headers)
+        again = client.post(url, json=body, headers=headers)
+        assert first.status_code == again.status_code == 200, again.text
+        assert first.json() == again.json()
+        assert len(client.get(f"/api/chores/{chore['id']}/history").json()) == 1
+
+    other = _new_chore(client, cid)
+    r = client.post(f"/api/chores/{other['id']}/complete", headers={"Idempotency-Key": "key-1"})
+    assert r.status_code == 409
+
+
+def test_chore_completion_replay_needs_access(client) -> None:
+    cid = _setup(client, "choreboss")
+    chore = _new_chore(client, cid)
+    headers = {"Idempotency-Key": "boss"}
+    client.post(f"/api/chores/{chore['id']}/complete", headers=headers)
+    client.cookies.clear()
+    _register(client, "stranger")
+    _login(client, "stranger")
+    r = client.post(f"/api/chores/{chore['id']}/complete", headers=headers)
+    assert r.status_code == 403
+
+
+def test_late_completion_does_not_undo_a_newer_one(client) -> None:
+    """Somebody else did the chore while the phone was offline."""
+    cid = _setup(client, "couple")
+    chore = _new_chore(client, cid, interval_days=1, next_due_at=_ago(days=9).isoformat())
+    url = f"/api/chores/{chore['id']}/complete"
+    newer = client.post(url, json={"completed_at": _ago(days=3).isoformat()}).json()
+
+    r = client.post(url, json={"completed_at": _ago(days=5).isoformat()})
+    assert r.status_code == 409
+
+    # Also when the chore was made due again in between.
+    client.patch(f"/api/chores/{chore['id']}", json={"next_due_at": _ago(days=8).isoformat()})
+    r = client.post(url, json={"completed_at": _ago(days=5).isoformat()})
+    assert r.status_code == 409
+    now = client.get(f"/api/chores/{chore['id']}").json()
+    assert now["last_completed_at"] == newer["last_completed_at"]
+
+
+def test_two_completions_made_offline_both_count(client) -> None:
+    cid = _setup(client, "daily")
+    chore = _new_chore(client, cid, interval_days=1, next_due_at=_ago(days=4).isoformat())
+    for days in (3, 1):
+        r = client.post(
+            f"/api/chores/{chore['id']}/complete",
+            json={"completed_at": _ago(days=days).isoformat()},
+        )
+        assert r.status_code == 200, r.text
+    assert len(client.get(f"/api/chores/{chore['id']}/history").json()) == 2
+
+
+def test_task_completed_offline_keeps_its_time(client) -> None:
+    cid = _setup(client, "tasker")
+    task = client.post(f"/api/collections/{cid}/tasks", json={"title": "Fix tap"}).json()
+    url = f"/api/tasks/{task['id']}/complete"
+    done = _ago(hours=6)
+    r = client.post(url, json={"completed_at": done.isoformat()})
+    assert r.status_code == 200, r.text
+    assert _when(r.json()["completed_at"]) == done
+    # The Android queue relies on this one: a repeat means the task is completed.
+    assert client.post(url, json={"completed_at": done.isoformat()}).status_code == 409
+
+    # Without a body, as the web app and older Android versions send it.
+    other = client.post(f"/api/collections/{cid}/tasks", json={"title": "Paint"}).json()
+    r = client.post(f"/api/tasks/{other['id']}/complete")
+    assert datetime.now(UTC) - _when(r.json()["completed_at"]) < timedelta(minutes=1)
+
+
+@pytest.mark.parametrize(
+    ("revision", "table"),
+    [
+        ("0005_chore_idempotency_key", "chores"),
+        ("0006_chore_completion_key", "chore_completions"),
+    ],
+)
+def test_idempotency_migration_upgrades_an_existing_database(tmp_path, revision, table) -> None:
+    """The migration adds the column to an older database and keeps its rows."""
     import sqlalchemy as sa
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
@@ -273,17 +403,17 @@ def test_idempotency_migration_upgrades_an_existing_database(tmp_path) -> None:
     from tangible.bootstrap import _find_alembic_dir
 
     script = ScriptDirectory(str(_find_alembic_dir()))
-    module = script.get_revision("0005_chore_idempotency_key").module
+    module = script.get_revision(revision).module
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     with engine.begin() as conn:
-        conn.execute(sa.text("CREATE TABLE chores (id VARCHAR(26) PRIMARY KEY, name VARCHAR(128))"))
-        conn.execute(sa.text("INSERT INTO chores VALUES ('1', 'Old chore')"))
+        conn.execute(sa.text(f"CREATE TABLE {table} (id VARCHAR(26) PRIMARY KEY, notes TEXT)"))
+        conn.execute(sa.text(f"INSERT INTO {table} VALUES ('1', 'Old row')"))
         with Operations.context(MigrationContext.configure(conn)):
             module.upgrade()
             module.upgrade()  # a second run must be harmless
-        rows = conn.execute(sa.text("SELECT name, idempotency_key FROM chores")).all()
-        indexes = sa.inspect(conn).get_indexes("chores")
-    assert rows == [("Old chore", None)]
+        rows = conn.execute(sa.text(f"SELECT notes, idempotency_key FROM {table}")).all()
+        indexes = sa.inspect(conn).get_indexes(table)
+    assert rows == [("Old row", None)]
     assert [(i["name"], bool(i["unique"])) for i in indexes] == [
-        ("ix_chores_idempotency_key", True)
+        (f"ix_{table}_idempotency_key", True)
     ]

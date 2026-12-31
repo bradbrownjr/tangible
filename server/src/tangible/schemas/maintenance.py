@@ -100,6 +100,8 @@ class ChoreRead(ChoreBase):
 class ChoreCompletePayload(BaseModel):
     """Optional body for POST /chores/{id}/complete."""
 
+    # When it was really done, if that was before the request (Android offline queue).
+    completed_at: datetime | None = None
     notes: str | None = Field(default=None, max_length=65535)
     cost: Decimal | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -152,6 +154,13 @@ class StandaloneTaskUpdate(BaseModel):
     due_at: datetime | None = None
     item_id: str | None = None
     assigned_to_user_id: str | None = None
+
+
+class StandaloneTaskComplete(BaseModel):
+    """Optional body for POST /tasks/{id}/complete."""
+
+    # When it was really done, if that was before the request (Android offline queue).
+    completed_at: datetime | None = None
 
 
 class StandaloneTaskRead(StandaloneTaskBase):

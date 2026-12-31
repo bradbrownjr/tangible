@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
 
@@ -21,8 +19,10 @@ from tangible.models import (
     StandaloneTask,
     User,
 )
+from tangible.models.base import completion_time
 from tangible.schemas import (
     ScoreboardEntry,
+    StandaloneTaskComplete,
     StandaloneTaskCreate,
     StandaloneTaskRead,
     StandaloneTaskUpdate,
@@ -227,6 +227,7 @@ def update_task(
 @router.post("/tasks/{task_id}/complete", response_model=StandaloneTaskRead)
 def complete_task(
     task_id: str,
+    payload: StandaloneTaskComplete | None = Body(default=None),
     db: DBSession = Depends(get_session),
     auth: AuthContext = Depends(require_user),
 ) -> StandaloneTaskRead:
@@ -238,7 +239,8 @@ def complete_task(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Task already completed"
         )
-    task.completed_at = datetime.now(UTC)
+    done_at = payload.completed_at if payload else None
+    task.completed_at = completion_time(done_at)
     task.completed_by_user_id = auth.user.id
     db.commit()
     db.refresh(task)

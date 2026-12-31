@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session as DBSession
 from tangible.auth.deps import AuthContext, collection_role, require_user
 from tangible.db import get_session
 from tangible.models import Chore, ChoreCompletion, Collection, Item
-from tangible.models.base import as_utc
+from tangible.models.base import as_utc, completion_time
 from tangible.schemas import (
     ChoreCompletePayload,
     ChoreCompletionRead,
@@ -206,6 +206,7 @@ def delete_chore(
 def complete_chore(
     chore_id: str,
     payload: ChoreCompletePayload | None = Body(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     db: DBSession = Depends(get_session),
     auth: AuthContext = Depends(require_user),
 ) -> ChoreRead:
@@ -213,31 +214,48 @@ def complete_chore(
     if chore is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _check_chore_auth(db, auth, chore, _EDITOR_ROLES)
-    now = datetime.now(UTC)
-    # One-time chore already completed — prevent duplicate scoreboard credit
-    if chore.interval_days is None and chore.last_completed_at is not None:
+    if idempotency_key:
+        replayed = db.scalar(
+            select(ChoreCompletion).where(ChoreCompletion.idempotency_key == idempotency_key)
+        )
+        if replayed is not None:
+            if replayed.chore_id != chore_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail="Idempotency-Key already used"
+                )
+            return ChoreRead.model_validate(chore)
+    p = payload or ChoreCompletePayload()
+    # Everything below looks at the moment the chore was done. For a completion
+    # that waited in the Android app, that is before now.
+    done_at = completion_time(p.completed_at)
+    last_completed_at = as_utc(chore.last_completed_at)
+    # One-time chore already completed, or a recurring one completed since:
+    # prevent duplicate scoreboard credit
+    if last_completed_at is not None and (
+        chore.interval_days is None or last_completed_at >= done_at
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Chore already completed",
         )
     # Recurring chore not yet due
     next_due_at = as_utc(chore.next_due_at)
-    if next_due_at is not None and next_due_at > now:
+    if next_due_at is not None and next_due_at > done_at:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Not due until {next_due_at.date().isoformat()}",
         )
-    p = payload or ChoreCompletePayload()
     completion = ChoreCompletion(
         chore_id=chore_id,
-        completed_at=now,
+        completed_at=done_at,
         completed_by_user_id=auth.user.id,
-        **p.model_dump(),
+        idempotency_key=idempotency_key,
+        **p.model_dump(exclude={"completed_at"}),
     )
     db.add(completion)
-    chore.last_completed_at = now
+    chore.last_completed_at = done_at
     chore.next_due_at = (
-        now + timedelta(days=chore.interval_days) if chore.interval_days else None
+        done_at + timedelta(days=chore.interval_days) if chore.interval_days else None
     )
     db.commit()
     db.refresh(chore)

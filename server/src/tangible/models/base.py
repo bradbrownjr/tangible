@@ -40,6 +40,12 @@ def as_utc(dt: datetime | None) -> datetime | None:
     return dt.astimezone(UTC)
 
 
+def completion_time(done_at: datetime | None) -> datetime:
+    """When something was done: ``done_at`` from the client, but never in the future."""
+    now = utcnow()
+    return min(as_utc(done_at) or now, now)
+
+
 class UtcDateTime(TypeDecorator[datetime]):
     """A date and time that is stored as UTC and always read back as UTC.
 

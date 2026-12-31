@@ -132,6 +132,11 @@ class ChoreCompletion(ULIDPrimaryKey, Base):
         String(26), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
+    # Same purpose as Chore.idempotency_key: a retry must not count twice.
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
+
     chore: Mapped[Chore] = relationship(back_populates="completions")
 
 
