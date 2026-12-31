@@ -7,6 +7,7 @@ import io.github.bradbrownjr.tangible.data.remote.CollectionDto
 import io.github.bradbrownjr.tangible.data.remote.ItemDto
 import io.github.bradbrownjr.tangible.data.remote.LocationDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
+import io.github.bradbrownjr.tangible.data.remote.ShoppingItemReadDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingSourceDto
 
 /**
@@ -206,6 +207,24 @@ fun ShoppingFeedEntryDto.toEntity(
         purchasedAt = purchased_at,
         createdAt = created_at,
         cachedAt = now,
+    )
+
+/** The entry as the shopping feed gives it. */
+fun ShoppingItemReadDto.toFeedEntry(): ShoppingFeedEntryDto =
+    ShoppingFeedEntryDto(
+        id = id,
+        source = ShoppingSourceDto(kind = "ad_hoc", item_id = linked_item_id),
+        collection_id = collection_id,
+        name = name,
+        quantity = quantity,
+        unit = unit,
+        brand = brand,
+        notes = notes,
+        category_slug = category_slug,
+        list_type = list_type,
+        linked_item_id = linked_item_id,
+        purchased_at = purchased_at,
+        created_at = created_at,
     )
 
 fun ShoppingFeedItemEntity.toDto(): ShoppingFeedEntryDto =

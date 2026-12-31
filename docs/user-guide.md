@@ -344,8 +344,8 @@ The Android app is offline-first:
    immediately fetch the latest items from the server, without waiting
    for the background worker.
 7. A **sync worker** runs every 15 minutes to fetch changes from the
-   server. Purchases, restocks, completed chores and tasks, and new
-   chores made without a connection are saved and sent later. Other edits need a connection; see the
+   server. Changes to shopping lists, restocks, completed chores and tasks,
+   and new chores made without a connection are saved and sent later. Other edits need a connection; see the
    [Android guide](android-user-guide.md#offline-behaviour).
 
 If you previously enrolled the device against a different server,

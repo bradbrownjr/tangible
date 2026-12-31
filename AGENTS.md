@@ -381,7 +381,9 @@ that one is shown. Server errors, timeouts, 401 and a reverse proxy's error page
 all keep the change waiting.
 
 Add new offline changes through `MutationQueue.sendOrQueue()`, pass on the
-`Idempotency-Key` it gives, and make sure the endpoint handles a repeat of that key. Put
+`Idempotency-Key` it gives, and make sure the endpoint handles a repeat of that key.
+A new shopping entry has its own ID instead (`newId()`, `ShoppingItemCreate.id`), so
+later changes in the queue can refer to it before the server has it. Put
 a `name` in the payload and add the type to `RefusedChangesDialog.kt`.
 
 `DatabaseModule` uses `fallbackToDestructiveMigration()`, so raising the Room
@@ -405,8 +407,13 @@ a reverse proxy's 502 to 504 into an `IOException`, and tells it from Tangible's
 error by the body, which always starts with `{"detail":`.
 
 Completions of one chore must reach the server in order, because it refuses one that
-is older than the last. `sendOrQueue` queues a second one behind a waiting first,
-and `MutationDrainer` holds back the later ones when one has to be tried again.
+is older than the last. So must changes to one shopping entry, because it has to be
+added first. `sendOrQueue` queues a second one behind a waiting first, and
+`MutationDrainer` holds back the later ones when one has to be tried again (see
+`sentInOrder`). If adding an entry is refused, the later ones are refused with it.
+
+The tabs next to the open one stay loaded and do not refresh when the user opens
+them. A change that shows up on another tab has to refresh that saved copy itself.
 
 Forms send only the fields that differ from what they opened with (`putChanged`,
 `fieldsBody`). A form can be opened from an old saved copy.
@@ -697,7 +704,7 @@ the affected file column is preserved.**
 | Android pull-to-refresh | `android/.../ui/screen/{collections/CollectionsTabsScreen,grocery/ShoppingListScreen}.kt` | `PullToRefreshBox`, `refresh()`, `refreshing` |
 | Android barcode scanner | `android/.../ui/screen/scan/ScannerScreen.kt` | CameraX + ML Kit `BarcodeScanning` |
 | Android saved data (offline reads, search) | `android/.../data/local/{TangibleDatabase,Mappers,SavedReplies}.kt`, `di/DatabaseModule.kt`, `data/repo/{Repositories,ServerData,SavedCopy,ItemSearch}.kt`, `data/remote/ServerStatus.kt`, `ui/Offline.kt` | `observe()`, `refresh()`, `replaceIn`, `clearServerData`, `ServerStatus.offline`, `OfflineBanner`, `searchSaved`, Coil `respectCacheHeaders(false)` |
-| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waiting` shows sent-later changes as made; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005), `chore_completions.idempotency_key` (0006), `completed_at` on completing a chore or task |
+| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waiting` shows sent-later changes as made; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005), `chore_completions.idempotency_key` (0006), `completed_at` on completing a chore or task, `ShoppingItemCreate.id` + `_find_added` |
 | Android chores, tasks, scoreboard, alerts | `android/.../data/repo/TaskRepositories.kt`, `ui/screen/{maintenance/MaintenanceScreen,chores/ChoresScreen,alerts/AlertsScreen}.kt`, chores icon in `ui/screen/collections/CollectionsTabsScreen.kt` | `withCompletions`, `canComplete`, `within`, `choreChanged`, `taskClosed`, `onNavigateToChores` |
 | Android sync worker (every 15 min, after signing in, after sending queued changes) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `runNow`, `UNIQUE_NAME`, `KEEP` policy, `ServerData.refresh` |
 | Docker image (multi-arch, non-root) | `Dockerfile`, `docker/entrypoint.sh` | `PUID/PGID/UMASK`, `tini`, `gosu`, `TANGIBLE_ALEMBIC_DIR` |

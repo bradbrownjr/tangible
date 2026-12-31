@@ -330,6 +330,8 @@
     <string name="refused_unnamed">Unbekannter Eintrag</string>
     <string name="refused_purchase">Als gekauft markieren: %s</string>
     <string name="refused_restock">Auffüllen: %s</string>
+    <string name="refused_add_entry">Zur Liste hinzufügen: %s</string>
+    <string name="refused_delete_entry">Von der Liste entfernen: %s</string>
     <string name="refused_chore">Aufgabe hinzufügen: %s</string>
     <string name="refused_complete_chore">Aufgabe erledigen: %s</string>
     <string name="refused_complete_task">Einzelaufgabe erledigen: %s</string>
@@ -340,7 +342,7 @@
     <string name="refused_reason_unreadable">Die gespeicherte Änderung konnte nicht gelesen werden.</string>
     <string name="refused_reason_other">Meldung des Servers: %s</string>
     <string name="offline_banner">Server nicht erreichbar. Angezeigt wird, was auf diesem Telefon gespeichert ist.</string>
-    <string name="offline_banner_shopping">Server nicht erreichbar. Angezeigt wird deine gespeicherte Liste. Abgehakte Einträge werden später gesendet.</string>
+    <string name="offline_banner_shopping">Server nicht erreichbar. Angezeigt wird deine gespeicherte Liste. Einträge, die du hinzufügst, abhakst oder löschst, werden später gesendet.</string>
     <string name="offline_banner_tasks">Server nicht erreichbar. Angezeigt wird, was auf diesem Telefon gespeichert ist. Erledigte Aufgaben werden später gesendet.</string>
     <string name="chore_added_later">Server nicht erreichbar. „%s“ wird hinzugefügt, sobald er wieder erreichbar ist.</string>
     <string name="offline_nothing_saved">Der Server ist nicht erreichbar, und auf diesem Telefon ist hierfür nichts gespeichert.</string>

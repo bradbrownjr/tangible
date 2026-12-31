@@ -255,6 +255,13 @@ interface ShoppingFeedItemDao {
     @Query("DELETE FROM shopping_feed_cache WHERE list_type = :listType")
     suspend fun deleteIn(listType: String)
 
+    /** Puts a new entry first, as the server does. */
+    @Transaction
+    suspend fun add(entry: ShoppingFeedItemEntity) = upsertAll(listOf(entry.copy(position = topOf(entry.listType) - 1)))
+
+    @Query("SELECT COALESCE(MIN(position), 0) FROM shopping_feed_cache WHERE list_type = :listType")
+    suspend fun topOf(listType: String): Int
+
     /** Takes the entry off every list it is on. */
     @Query("DELETE FROM shopping_feed_cache WHERE id = :id")
     suspend fun delete(id: String)

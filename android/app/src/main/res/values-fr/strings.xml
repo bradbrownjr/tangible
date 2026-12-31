@@ -330,6 +330,8 @@
     <string name="refused_unnamed">Entrée inconnue</string>
     <string name="refused_purchase">Marquer comme acheté : %s</string>
     <string name="refused_restock">Réapprovisionner : %s</string>
+    <string name="refused_add_entry">Ajouter à la liste : %s</string>
+    <string name="refused_delete_entry">Retirer de la liste : %s</string>
     <string name="refused_chore">Ajouter une tâche : %s</string>
     <string name="refused_complete_chore">Terminer la tâche : %s</string>
     <string name="refused_complete_task">Terminer la tâche ponctuelle : %s</string>
@@ -340,7 +342,7 @@
     <string name="refused_reason_unreadable">La modification enregistrée est illisible.</string>
     <string name="refused_reason_other">Message du serveur : %s</string>
     <string name="offline_banner">Serveur injoignable. Affichage des données enregistrées sur ce téléphone.</string>
-    <string name="offline_banner_shopping">Serveur injoignable. Affichage de votre liste enregistrée. Les entrées cochées seront envoyées plus tard.</string>
+    <string name="offline_banner_shopping">Serveur injoignable. Affichage de votre liste enregistrée. Les entrées ajoutées, cochées ou supprimées seront envoyées plus tard.</string>
     <string name="offline_banner_tasks">Serveur injoignable. Affichage des données enregistrées sur ce téléphone. Les tâches terminées seront envoyées plus tard.</string>
     <string name="chore_added_later">Serveur injoignable. « %s » sera ajoutée dès qu\'il répondra à nouveau.</string>
     <string name="offline_nothing_saved">Le serveur est injoignable et rien n\'est enregistré sur ce téléphone pour cette page.</string>

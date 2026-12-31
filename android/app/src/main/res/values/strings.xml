@@ -380,7 +380,7 @@
     <string name="priority_medium">Medium</string>
     <string name="priority_high">High</string>
     <string name="offline_banner">Can\'t reach your server. Showing what was saved on this phone.</string>
-    <string name="offline_banner_shopping">Can\'t reach your server. Showing your saved list. Entries you check off will be sent later.</string>
+    <string name="offline_banner_shopping">Can\'t reach your server. Showing your saved list. Entries you add, check off or delete will be sent later.</string>
     <string name="offline_banner_tasks">Can\'t reach your server. Showing what was saved on this phone. Chores and tasks you complete will be sent later.</string>
     <string name="chore_added_later">Can\'t reach your server. \"%s\" will be added when it can be reached again.</string>
     <string name="offline_nothing_saved">Can\'t reach your server, and nothing is saved on this phone to show here.</string>
@@ -413,6 +413,8 @@
     <string name="refused_unnamed">Unknown entry</string>
     <string name="refused_purchase">Mark purchased: %s</string>
     <string name="refused_restock">Restock: %s</string>
+    <string name="refused_add_entry">Add to list: %s</string>
+    <string name="refused_delete_entry">Remove from list: %s</string>
     <string name="refused_chore">Add chore: %s</string>
     <string name="refused_complete_chore">Complete chore: %s</string>
     <string name="refused_complete_task">Complete task: %s</string>

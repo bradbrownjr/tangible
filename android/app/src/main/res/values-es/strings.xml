@@ -330,6 +330,8 @@
     <string name="refused_unnamed">Entrada desconocida</string>
     <string name="refused_purchase">Marcar como comprado: %s</string>
     <string name="refused_restock">Reponer: %s</string>
+    <string name="refused_add_entry">Añadir a la lista: %s</string>
+    <string name="refused_delete_entry">Quitar de la lista: %s</string>
     <string name="refused_chore">Añadir tarea: %s</string>
     <string name="refused_complete_chore">Completar tarea: %s</string>
     <string name="refused_complete_task">Completar tarea puntual: %s</string>
@@ -340,7 +342,7 @@
     <string name="refused_reason_unreadable">No se pudo leer el cambio guardado.</string>
     <string name="refused_reason_other">Mensaje del servidor: %s</string>
     <string name="offline_banner">No se puede conectar con tu servidor. Se muestra lo guardado en este teléfono.</string>
-    <string name="offline_banner_shopping">No se puede conectar con tu servidor. Se muestra tu lista guardada. Las entradas que marques se enviarán más tarde.</string>
+    <string name="offline_banner_shopping">No se puede conectar con tu servidor. Se muestra tu lista guardada. Las entradas que añadas, marques o elimines se enviarán más tarde.</string>
     <string name="offline_banner_tasks">No se puede conectar con tu servidor. Se muestra lo guardado en este teléfono. Las tareas que completes se enviarán más tarde.</string>
     <string name="chore_added_later">No se puede conectar con tu servidor. «%s» se añadirá cuando vuelva a estar disponible.</string>
     <string name="offline_nothing_saved">No se puede conectar con tu servidor y no hay nada guardado en este teléfono para mostrar aquí.</string>

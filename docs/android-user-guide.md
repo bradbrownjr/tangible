@@ -50,7 +50,7 @@ right:
 | Icon | Action |
 |---|---|
 | **Pencil** | Open the item in **edit mode** directly |
-| **Shopping cart** | Add the item to the shopping list (asks for confirmation) |
+| **Shopping cart** | Put the item on the shopping list. **Copy** adds a separate entry. **Move** marks the item as depleted, which puts it on every list. |
 | **Trash** | Delete the item permanently (asks for confirmation) |
 
 Tapping the item's **title / text area** (short tap) opens the item in
@@ -251,12 +251,14 @@ when you sign out.
 
 These changes are saved on the phone when the server can't be reached:
 
-- marking a shopping list entry purchased
+- adding a shopping list entry, marking it purchased or deleting it
 - restocking a depleted item from the shopping list
 - completing a chore or a task
 - adding a chore
 
-What you complete or mark purchased is shown that way at once. A chore counts from
+What you add to a list, complete or mark purchased is shown that way at once, and you
+can check off or delete an entry the server doesn't have yet. Changing an entry's
+name, quantity or notes needs a connection. A chore counts from
 the time you completed it, not from when the server heard of it. A chore you add is
 not on the list until the server has it. The app sends
 the change when the connection returns and keeps trying if the server is down. If you are signed out first, they wait until the same account signs in
@@ -264,11 +266,12 @@ again.
 
 If Tangible refuses a saved change, for example because the entry was deleted,
 the app shows a message with the change and the reason. For a chore it also shows
-the notes and dates you entered, and you can copy the text. The message stays
+the notes and dates you entered, and for a new list entry its brand, quantity and
+notes. You can copy the text. The message stays
 until you tap **Close**. You also get it if somebody else completed the chore
 before your phone was back online.
 
-Everything else, such as adding or editing items, needs a live connection. If the
+Everything else, such as adding or editing items in a collection, needs a live connection. If the
 server can't be reached, the app says that nothing was saved and keeps what you
 typed on the screen, so you can try again.
 

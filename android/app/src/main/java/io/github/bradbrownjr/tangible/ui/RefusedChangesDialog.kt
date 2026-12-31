@@ -15,6 +15,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.localDateLabel
+import io.github.bradbrownjr.tangible.data.sync.ADD_SHOPPING_ENTRY
+import io.github.bradbrownjr.tangible.data.sync.DELETE_SHOPPING_ENTRY
+import io.github.bradbrownjr.tangible.data.sync.MARK_IN_STOCK
 import io.github.bradbrownjr.tangible.data.sync.REFUSED_UNREADABLE
 import io.github.bradbrownjr.tangible.data.sync.RefusedChange
 
@@ -34,7 +37,13 @@ fun RefusedChangesDialog(changes: List<RefusedChange>, onClose: () -> Unit) {
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 ) {
                     Text(stringResource(R.string.refused_intro))
-                    changes.forEach { RefusedChangeRow(it) }
+                    changes.forEach { change ->
+                        // An entry that was never added could not be checked off for the same reason.
+                        val cause = changes.find {
+                            it.type == ADD_SHOPPING_ENTRY && it.payload.entry_id == change.payload.entry_id
+                        }
+                        RefusedChangeRow(change, reason(cause ?: change))
+                    }
                 }
             }
         },
@@ -45,7 +54,7 @@ fun RefusedChangesDialog(changes: List<RefusedChange>, onClose: () -> Unit) {
 }
 
 @Composable
-private fun RefusedChangeRow(change: RefusedChange) {
+private fun RefusedChangeRow(change: RefusedChange, reason: String) {
     val payload = change.payload
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -53,7 +62,11 @@ private fun RefusedChangeRow(change: RefusedChange) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Text(reason(change))
+        Text(reason)
+        payload.new_entry?.let { entry ->
+            entry.brand?.let { Text(it) }
+            if (entry.quantity != 1) Text("${stringResource(R.string.quantity)}: ${entry.quantity}")
+        }
         payload.notes?.let { Text(it) }
         if (change.type == "CREATE_CHORE") {
             payload.interval_days?.let { Text(stringResource(R.string.chore_interval_label, it)) }
@@ -71,6 +84,8 @@ private fun title(change: RefusedChange): String {
     return when (change.type) {
         "PURCHASE_SHOPPING_ITEM" -> stringResource(R.string.refused_purchase, name)
         "RESTOCK_DEPLETED_ITEM" -> stringResource(R.string.refused_restock, name)
+        ADD_SHOPPING_ENTRY -> stringResource(R.string.refused_add_entry, name)
+        DELETE_SHOPPING_ENTRY, MARK_IN_STOCK -> stringResource(R.string.refused_delete_entry, name)
         "CREATE_CHORE" -> stringResource(R.string.refused_chore, name)
         "COMPLETE_CHORE" -> stringResource(R.string.refused_complete_chore, name)
         "COMPLETE_TASK" -> stringResource(R.string.refused_complete_task, name)
@@ -85,7 +100,7 @@ private fun reason(change: RefusedChange): String = when {
     change.status == 409 && change.type == "COMPLETE_CHORE" ->
         stringResource(R.string.refused_reason_not_due)
     change.status == 404 -> stringResource(
-        if (change.type == "CREATE_CHORE") R.string.refused_reason_collection_deleted
+        if (change.type in setOf("CREATE_CHORE", ADD_SHOPPING_ENTRY)) R.string.refused_reason_collection_deleted
         else R.string.refused_reason_deleted
     )
     else -> stringResource(

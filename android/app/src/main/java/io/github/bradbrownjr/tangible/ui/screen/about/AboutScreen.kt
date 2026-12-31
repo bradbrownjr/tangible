@@ -396,6 +396,6 @@ private val ANDROID_USER_GUIDE = """
 
 ## Offline
 - Collections, items, lists, stores, chores, tasks and alerts are saved on the phone, so you can look at them when your server can't be reached.
-- Entries you check off a list, items you restock, chores and tasks you complete and chores you add are sent later. Other changes need a connection.
+- List entries you add, check off or delete, items you restock, chores and tasks you complete and chores you add are sent later. Other changes need a connection.
 - The saved copy is updated every 15 minutes in the background.
 """.trimIndent()

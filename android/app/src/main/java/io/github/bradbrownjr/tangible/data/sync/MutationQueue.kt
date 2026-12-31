@@ -9,13 +9,13 @@ import io.github.bradbrownjr.tangible.data.auth.Account
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.isUnreachable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
@@ -37,6 +37,8 @@ data class PendingPayload(
     val notes: String? = null,
     val interval_days: Int? = null,
     val next_due_at: String? = null,
+    /** The new entry of an [ADD_SHOPPING_ENTRY]. Its id is in [entry_id] too. */
+    val new_entry: ShoppingItemCreateRequest? = null,
     /** Who made the change, so it is never sent from somebody else's account. */
     val account: String? = null,
     /** Two servers can have an account of the same name, but never with the same id. */
@@ -49,11 +51,25 @@ data class PendingPayload(
     }
 }
 
+/** Puts an entry on a shopping list. The other changes with an entry take it off. */
+const val ADD_SHOPPING_ENTRY = "ADD_SHOPPING_ENTRY"
+const val DELETE_SHOPPING_ENTRY = "DELETE_SHOPPING_ENTRY"
+
+/** Takes the entry for an out-of-stock item off the lists. */
+const val MARK_IN_STOCK = "MARK_IN_STOCK"
+
 /** The id the shopping list gives the entry for an out-of-stock item. */
 fun depletedEntryId(itemId: String) = "item:$itemId"
 
 /** The shopping list entry the change is about, if any. */
 internal fun PendingPayload.shoppingEntryId(): String? = entry_id ?: item_id?.let(::depletedEntryId)
+
+/**
+ * What the change is about, if it has to be sent in the order it was made. The
+ * server refuses a completion of a chore that is older than the last one it has, and
+ * cannot check off or delete an entry before it was added.
+ */
+internal fun PendingPayload.sentInOrder(): String? = chore_id ?: shoppingEntryId()
 
 /** The saved arguments, or null when they cannot be read. */
 internal fun PendingMutationEntity.payload(moshi: Moshi): PendingPayload? = try {
@@ -78,7 +94,7 @@ data class RefusedChange(
 )
 
 /** A queued change the server does not have yet. Screens already show it as made. */
-data class WaitingChange(val payload: PendingPayload, val madeAt: Instant)
+data class WaitingChange(val type: String, val payload: PendingPayload, val madeAt: Instant)
 
 /** Saves changes the server could not be reached for, and starts sending them. */
 @Singleton
@@ -102,28 +118,23 @@ class MutationQueue @Inject constructor(
             waitingChanges(rows, account, moshi)
         }
 
-    /**
-     * Shopping entries that were marked purchased or restocked, which the server
-     * does not know yet. The saved lists must not show them.
-     */
-    val waitingEntryIds: Flow<Set<String>> = waiting.map { it.shoppingEntryIds() }
-
     suspend fun dismiss(changes: List<RefusedChange>) = changes.forEach { dao.delete(it.id) }
 
     /**
      * Sends a change, or queues it if the server can't be reached. Returns the
      * reply, or null if it was queued. [send] must pass on the Idempotency-Key it
-     * gets: the server may have got the change even though no answer came back.
+     * gets, unless the change can be made twice without harm: the server may have
+     * got it even though no answer came back.
      * For the same reason a change is queued when the caller is cancelled, such as
-     * when the user leaves the screen while it is being sent, and when the chore has
-     * an earlier completion in the queue, which must arrive first.
+     * when the user leaves the screen while it is being sent, and when an earlier
+     * change in the queue must arrive first, see [sentInOrder].
      */
     suspend fun <T : Any> sendOrQueue(type: String, payload: PendingPayload, send: suspend (String) -> T): T? {
-        // Before sending: somebody else may be signed in by the time it fails. The
-        // server refuses a completion that is older than the last one it has.
+        // Before sending: somebody else may be signed in by the time it fails.
+        val subject = payload.sentInOrder()
         val (account, hasToWait) = withContext(NonCancellable) {
             session.account.first() to
-                (payload.chore_id != null && waiting.first().any { it.payload.chore_id == payload.chore_id })
+                (subject != null && waiting.first().any { it.payload.sentInOrder() == subject })
         }
         val id = UUID.randomUUID().toString()
         val madeAt = System.currentTimeMillis()
@@ -168,8 +179,9 @@ internal fun refusedChanges(
 internal fun waitingChanges(rows: List<PendingMutationEntity>, account: Account?, moshi: Moshi): List<WaitingChange> =
     rows.mapNotNull { row ->
         row.payload(moshi)?.takeIf { it.belongsTo(account) }
-            ?.let { WaitingChange(it, Instant.ofEpochMilli(row.createdAt)) }
+            ?.let { WaitingChange(row.type, it, Instant.ofEpochMilli(row.createdAt)) }
     }
 
-internal fun List<WaitingChange>.shoppingEntryIds(): Set<String> =
-    mapNotNullTo(mutableSetOf()) { it.payload.shoppingEntryId() }
+/** Shopping entries that were purchased, restocked or deleted. The lists must not show them. */
+internal fun List<WaitingChange>.goneEntryIds(): Set<String> =
+    filter { it.type != ADD_SHOPPING_ENTRY }.mapNotNullTo(mutableSetOf()) { it.payload.shoppingEntryId() }

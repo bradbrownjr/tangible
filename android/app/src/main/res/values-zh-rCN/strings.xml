@@ -325,6 +325,8 @@
     <string name="refused_unnamed">未知条目</string>
     <string name="refused_purchase">标记为已购买：%s</string>
     <string name="refused_restock">补货：%s</string>
+    <string name="refused_add_entry">添加到列表：%s</string>
+    <string name="refused_delete_entry">从列表中移除：%s</string>
     <string name="refused_chore">添加家务：%s</string>
     <string name="refused_complete_chore">完成家务：%s</string>
     <string name="refused_complete_task">完成任务：%s</string>
@@ -335,7 +337,7 @@
     <string name="refused_reason_unreadable">无法读取保存的更改。</string>
     <string name="refused_reason_other">服务器消息：%s</string>
     <string name="offline_banner">无法连接到服务器。正在显示保存在此手机上的内容。</string>
-    <string name="offline_banner_shopping">无法连接到服务器。正在显示已保存的列表。您勾选的条目将稍后发送。</string>
+    <string name="offline_banner_shopping">无法连接到服务器。正在显示已保存的列表。您添加、勾选或删除的条目将稍后发送。</string>
     <string name="offline_banner_tasks">无法连接到服务器。正在显示保存在此手机上的内容。您完成的家务和任务将稍后发送。</string>
     <string name="chore_added_later">无法连接到服务器。恢复连接后将添加“%s”。</string>
     <string name="offline_nothing_saved">无法连接到服务器，此手机上也没有可在此显示的已保存内容。</string>

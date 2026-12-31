@@ -1913,10 +1913,14 @@ Shipped in v0.27.0:
 - **Completing a chore or a task offline** is queued and sent with the time it was
   done.
 
+Shipped in v0.28.0:
+
+- **Adding and deleting shopping entries offline**, also taking an out-of-stock item
+  off a list. The app chooses the ID of a new entry, so it can be checked off or
+  deleted before the server has it.
+
 Remaining:
 
-- **Queue more changes** `[sonnet]` : adding and deleting shopping entries are the
-  next most valuable. Adding needs an `Idempotency-Key` check on the server first.
 - **Photos ahead of time** `[sonnet]` : download item thumbnails during
   `ServerData.refresh()`, with a set limit on the space they use. Today a photo is
   only there if it was opened before.

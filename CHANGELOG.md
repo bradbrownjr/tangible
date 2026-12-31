@@ -4,6 +4,24 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-31
+
+### Added
+- Android: you can add and delete shopping list entries without a connection, and
+  take an out-of-stock item off a list. They are sent when the server can be reached
+  again. You can also check off or delete an entry you just added. Update the server
+  too: with an older one, changes to an entry you added offline are refused.
+- API: adding a list entry accepts an `id` chosen by the client. Sending the same one
+  again does not add a second entry.
+
+### Changed
+- Android: "Move" in "Add to shopping list" now only marks the item as depleted,
+  which puts it on every list. Before, it also added a separate entry, so the item
+  was on the list twice.
+
+### Fixed
+- Android: an item with quantity 0 could not be copied to the shopping list.
+
 ## [0.27.0] — 2026-12-31
 
 ### Added

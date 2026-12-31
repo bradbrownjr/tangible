@@ -330,6 +330,8 @@
     <string name="refused_unnamed">Voce sconosciuta</string>
     <string name="refused_purchase">Segna come acquistato: %s</string>
     <string name="refused_restock">Rifornisci: %s</string>
+    <string name="refused_add_entry">Aggiungi alla lista: %s</string>
+    <string name="refused_delete_entry">Rimuovi dalla lista: %s</string>
     <string name="refused_chore">Aggiungi attività: %s</string>
     <string name="refused_complete_chore">Completa attività: %s</string>
     <string name="refused_complete_task">Completa attività singola: %s</string>
@@ -340,7 +342,7 @@
     <string name="refused_reason_unreadable">Impossibile leggere la modifica salvata.</string>
     <string name="refused_reason_other">Messaggio del server: %s</string>
     <string name="offline_banner">Server non raggiungibile. Vengono mostrati i dati salvati su questo telefono.</string>
-    <string name="offline_banner_shopping">Server non raggiungibile. Viene mostrata la lista salvata. Le voci spuntate verranno inviate più tardi.</string>
+    <string name="offline_banner_shopping">Server non raggiungibile. Viene mostrata la lista salvata. Le voci aggiunte, spuntate o eliminate verranno inviate più tardi.</string>
     <string name="offline_banner_tasks">Server non raggiungibile. Vengono mostrati i dati salvati su questo telefono. Le attività completate verranno inviate più tardi.</string>
     <string name="chore_added_later">Server non raggiungibile. \"%s\" verrà aggiunta quando sarà di nuovo raggiungibile.</string>
     <string name="offline_nothing_saved">Il server non è raggiungibile e su questo telefono non c\'è nulla di salvato da mostrare qui.</string>

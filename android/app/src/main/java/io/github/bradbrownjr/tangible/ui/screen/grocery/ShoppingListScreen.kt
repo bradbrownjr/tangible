@@ -73,7 +73,6 @@ import io.github.bradbrownjr.tangible.data.remote.PairCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
 import io.github.bradbrownjr.tangible.data.repo.CategoryRepository
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
-import io.github.bradbrownjr.tangible.data.repo.ItemRepository
 import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
 import io.github.bradbrownjr.tangible.data.repo.putChanged
 import io.github.bradbrownjr.tangible.data.repo.refreshEach
@@ -127,7 +126,6 @@ enum class ShoppingViewMode { LIST, GRID }
 class ShoppingListViewModel @Inject constructor(
     private val shoppingRepo: ShoppingRepository,
     private val collectionRepo: CollectionRepository,
-    private val itemsRepo: ItemRepository,
     private val api: TangibleApi,
     private val categoryRepo: CategoryRepository,
     serverStatus: ServerStatus,
@@ -461,11 +459,9 @@ class ShoppingListViewModel @Inject constructor(
             try {
                 val itemId = entry.depletedItemId()
                 if (itemId != null) {
-                    // An out-of-stock item is on the list until it is marked as in stock.
-                    itemsRepo.update(itemId, depleted = false)
-                    shoppingRepo.forgetDepletedItem(itemId)
+                    shoppingRepo.markInStock(itemId, entry.name)
                 } else {
-                    shoppingRepo.deleteItem(entryId)
+                    shoppingRepo.deleteItem(entryId, entry.name)
                 }
             } finally {
                 _state.update { it.copy(updating = it.updating - entryId) }

@@ -19,12 +19,19 @@ import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.local.flattenToEntities
 import io.github.bradbrownjr.tangible.data.local.toDto
 import io.github.bradbrownjr.tangible.data.local.toEntity
+import io.github.bradbrownjr.tangible.data.local.toFeedEntry
 import io.github.bradbrownjr.tangible.data.local.toTreeDtos
 import io.github.bradbrownjr.tangible.data.remote.CategoryDto
 import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
+import io.github.bradbrownjr.tangible.data.newId
+import io.github.bradbrownjr.tangible.data.sync.ADD_SHOPPING_ENTRY
+import io.github.bradbrownjr.tangible.data.sync.DELETE_SHOPPING_ENTRY
+import io.github.bradbrownjr.tangible.data.sync.MARK_IN_STOCK
 import io.github.bradbrownjr.tangible.data.sync.MutationQueue
 import io.github.bradbrownjr.tangible.data.sync.PendingPayload
+import io.github.bradbrownjr.tangible.data.sync.WaitingChange
 import io.github.bradbrownjr.tangible.data.sync.depletedEntryId
+import io.github.bradbrownjr.tangible.data.sync.goneEntryIds
 import io.github.bradbrownjr.tangible.data.remote.ContactDto
 import io.github.bradbrownjr.tangible.data.remote.CollectionCreate
 import io.github.bradbrownjr.tangible.data.remote.CollectionDto
@@ -47,6 +54,8 @@ import io.github.bradbrownjr.tangible.data.remote.RestockRequest
 import io.github.bradbrownjr.tangible.data.remote.TagDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
+import io.github.bradbrownjr.tangible.data.remote.ShoppingItemReadDto
+import io.github.bradbrownjr.tangible.data.remote.ShoppingSourceDto
 import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
 import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
 import io.github.bradbrownjr.tangible.data.remote.ShoppingStoreDto
@@ -410,11 +419,12 @@ class ShoppingRepository @Inject constructor(
     private val mutations: MutationQueue,
     private val moshi: Moshi,
     private val copy: SavedCopy,
+    private val items: ItemRepository,
 ) {
-    /** Entries by list type, without the ones that are only waiting to be sent as purchased. */
+    /** Entries by list type. Changes that wait to be sent are shown as made. */
     fun observeFeeds(): Flow<Map<String, List<ShoppingFeedEntryDto>>> =
-        combine(dao.observeAll(), mutations.waitingEntryIds) { rows, waiting ->
-            rows.filter { it.id !in waiting }.groupBy({ it.listType }, { it.toDto() })
+        combine(dao.observeAll(), mutations.waiting) { rows, waiting ->
+            rows.map { it.toDto() }.withWaiting(waiting).groupBy { it.list_type }
         }.distinctUntilChanged()
 
     /** The entries people added to a list, which the server's item search finds too. */
@@ -441,28 +451,31 @@ class ShoppingRepository @Inject constructor(
         )
     }
 
+    /** Adds an entry, or queues it. */
     suspend fun addItem(
         collectionId: String,
         name: String,
         quantity: Int = 1,
-        unit: String? = null,
         brand: String? = null,
         notes: String? = null,
         categorySlug: String? = null,
         listType: String = "groceries",
     ) {
         val new = ShoppingItemCreateRequest(
+            id = newId(),
             collection_id = collectionId,
             name = name,
             quantity = quantity,
-            unit = unit,
             brand = brand,
             notes = notes,
             category_slug = categorySlug,
             list_type = listType,
         )
-        copy.change({ api.createShoppingItem(new) })
-        refreshAfterChange { refreshFeed(listType) }
+        val payload = PendingPayload(entry_id = new.id, name = name, notes = notes, new_entry = new)
+        val added = mutations.sendOrQueue(ADD_SHOPPING_ENTRY, payload) {
+            copy.change({ api.createShoppingItem(new) }) { dao.addNew(it) }
+        }
+        if (added != null) refreshAfterChange { refreshFeed(listType) }
     }
 
     /** Sends only [fields], where null empties a field. */
@@ -471,10 +484,32 @@ class ShoppingRepository @Inject constructor(
         refreshAfterChange { refreshFeed(listType) }
     }
 
-    suspend fun deleteItem(id: String) = copy.change({ api.deleteShoppingItem(id) }) { dao.delete(id) }
+    /** Deletes an entry somebody added, or queues that. */
+    suspend fun deleteItem(id: String, name: String) {
+        mutations.sendOrQueue(DELETE_SHOPPING_ENTRY, PendingPayload(entry_id = id, name = name)) {
+            copy.change({ api.deleteShoppingItem(id) }) { dao.delete(id) }
+        }
+    }
 
-    /** Takes an out-of-stock item's entry off the saved lists, once the item is in stock again. */
-    suspend fun forgetDepletedItem(itemId: String) = copy.change({}) { dao.delete(depletedEntryId(itemId)) }
+    /**
+     * Marks an item as out of stock, which puts it on every list. An entry of its
+     * own would be there a second time.
+     */
+    suspend fun moveItemToList(itemId: String) {
+        items.update(itemId, depleted = true)
+        refreshAfterChange { refresh() }
+    }
+
+    /**
+     * Takes an out-of-stock item off the lists without restocking it, or queues
+     * that. It is on them until it is marked as in stock.
+     */
+    suspend fun markInStock(itemId: String, name: String) {
+        mutations.sendOrQueue(MARK_IN_STOCK, PendingPayload(item_id = itemId, name = name)) {
+            items.update(itemId, depleted = false)
+            copy.change({}) { dao.delete(depletedEntryId(itemId)) }
+        }
+    }
 
     /**
      * Mark a shopping-list entry purchased. Sends the Idempotency-Key so
@@ -569,6 +604,38 @@ class ShoppingRepository @Inject constructor(
 
     suspend fun reorderAisles(storeId: String, aisleIds: List<String>) =
         copy.change({ api.reorderShoppingAisles(storeId, aisleIds) })
+}
+
+/** Puts an entry the server added on its saved list. Call it inside [SavedCopy.change]. */
+internal suspend fun ShoppingFeedItemDao.addNew(entry: ShoppingItemReadDto) {
+    // Purchased already, if the server got it before and only its answer was lost.
+    if (entry.purchased_at != null) delete(entry.id)
+    else add(entry.toFeedEntry().toEntity(entry.list_type, position = 0))
+}
+
+/** The entries as they will be once the server has got the changes that are waiting. */
+internal fun List<ShoppingFeedEntryDto>.withWaiting(waiting: List<WaitingChange>): List<ShoppingFeedEntryDto> {
+    val saved = mapTo(mutableSetOf()) { it.id }
+    val gone = waiting.goneEntryIds()
+    // The newest first, as the server has them.
+    val added = waiting.asReversed().filter { it.type == ADD_SHOPPING_ENTRY }.mapNotNull { change ->
+        change.payload.new_entry?.takeIf { it.id !in saved }?.let { new ->
+            ShoppingFeedEntryDto(
+                id = new.id,
+                source = ShoppingSourceDto(kind = "ad_hoc"),
+                collection_id = new.collection_id,
+                name = new.name,
+                quantity = new.quantity,
+                unit = new.unit,
+                brand = new.brand,
+                notes = new.notes,
+                category_slug = new.category_slug,
+                list_type = new.list_type,
+                created_at = change.madeAt.toString(),
+            )
+        }
+    }
+    return (added + this).filter { it.id !in gone }
 }
 
 private const val PAGE_SIZE = 500 // the most the server gives at once

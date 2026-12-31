@@ -301,17 +301,13 @@ class CollectionsTabsViewModel @Inject constructor(
 
     fun executeMoveToList(item: ItemDto) {
         _state.value = _state.value.copy(pendingShoppingItem = null)
-        change {
-            addToList(item)
-            // Mark as depleted (restockable) rather than deleting outright.
-            itemsRepo.update(item.id, depleted = true)
-        }
+        change { shoppingRepo.moveItemToList(item.id) }
     }
 
     private suspend fun addToList(item: ItemDto) = shoppingRepo.addItem(
         collectionId = item.collection_id,
         name = item.title,
-        quantity = item.quantity,
+        quantity = item.quantity.coerceAtLeast(1),
         brand = item.attrs["brand"] as? String,
         notes = item.notes,
         categorySlug = item.category_slug,

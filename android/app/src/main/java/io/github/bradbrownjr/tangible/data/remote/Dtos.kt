@@ -442,6 +442,8 @@ data class ShoppingFeedEntryDto(
 
 @JsonClass(generateAdapter = true)
 data class ShoppingItemCreateRequest(
+    /** Chosen here, so that the entry can be sent twice, and checked off before the server has it. */
+    val id: String,
     val collection_id: String,
     val name: String,
     val quantity: Int = 1,
@@ -459,10 +461,13 @@ data class ShoppingItemReadDto(
     val collection_id: String,
     val name: String,
     val quantity: Int = 1,
+    val unit: String? = null,
     val brand: String? = null,
     val notes: String? = null,
     val category_slug: String? = null,
     val list_type: String = "groceries",
+    val linked_item_id: String? = null,
+    val purchased_at: String? = null,
     val created_at: String,
 )
 

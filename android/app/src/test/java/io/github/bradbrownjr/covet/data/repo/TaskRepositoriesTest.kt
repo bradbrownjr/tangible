@@ -24,7 +24,7 @@ class TaskRepositoriesTest {
         created_at = "x", updated_at = "x",
     )
 
-    private fun done(choreId: String, at: String) = WaitingChange(PendingPayload(chore_id = choreId), Instant.parse(at))
+    private fun done(choreId: String, at: String) = WaitingChange("COMPLETE_CHORE", PendingPayload(chore_id = choreId), Instant.parse(at))
 
     @Test fun `a waiting completion moves the chore to its next date`() {
         val chores = listOf(chore("dust", "2026-12-30T00:00:00Z"), chore("mop", "2027-01-02T00:00:00Z"))
@@ -79,7 +79,7 @@ class TaskRepositoriesTest {
 
     @Test fun `an alert follows the waiting completions`() {
         fun completed(chore: String, at: String, interval: Int?) =
-            WaitingChange(PendingPayload(chore_id = chore, interval_days = interval), Instant.parse(at))
+            WaitingChange("COMPLETE_CHORE", PendingPayload(chore_id = chore, interval_days = interval), Instant.parse(at))
         val alerts = listOf(
             alert("chore-dishes", "2026-12-28T00:00:00Z"),
             alert("chore-once", "2026-12-28T00:00:00Z"),
@@ -93,7 +93,7 @@ class TaskRepositoriesTest {
                 completed("dishes", "2026-12-30T16:00:00Z", 1),
                 completed("once", "2026-12-30T16:00:00Z", null),
                 completed("later", "2026-12-30T16:00:00Z", 7),
-                WaitingChange(PendingPayload(task_id = "tap"), Instant.parse("2026-12-30T16:00:00Z")),
+                WaitingChange("COMPLETE_TASK", PendingPayload(task_id = "tap"), Instant.parse("2026-12-30T16:00:00Z")),
             ),
         )
         assertEquals(

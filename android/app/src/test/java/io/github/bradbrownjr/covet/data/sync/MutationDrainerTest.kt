@@ -10,6 +10,7 @@ import io.github.bradbrownjr.tangible.data.local.SavedReplyDao
 import io.github.bradbrownjr.tangible.data.local.SavedReplyEntity
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemEntity
+import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.repo.SavedCopy
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +46,8 @@ private class FakeDao(vararg rows: PendingMutationEntity) : PendingMutationDao {
 private class FakeFeed(vararg ids: String) : ShoppingFeedItemDao {
     val ids = ids.toMutableList()
     override fun observeAll(): Flow<List<ShoppingFeedItemEntity>> = flowOf(emptyList())
-    override suspend fun upsertAll(rows: List<ShoppingFeedItemEntity>) = Unit
+    override suspend fun upsertAll(rows: List<ShoppingFeedItemEntity>) { ids += rows.map { it.id } }
+    override suspend fun topOf(listType: String) = 0
     override suspend fun deleteIn(listType: String) = Unit
     override suspend fun delete(id: String) { ids.remove(id) }
     override suspend fun clear() = ids.clear()
@@ -265,8 +267,102 @@ class MutationDrainerTest {
         val restock = PendingMutationEntity("c", "RESTOCK_DEPLETED_ITEM", """{"item_id":"milk","account":"brad"}""")
         val chore = PendingMutationEntity("d", "CREATE_CHORE", """{"name":"Dust","account":"brad"}""")
         val rows = listOf(purchase("a"), purchase("b", account = "amy"), restock, chore)
-        assertEquals(setOf("entry-a", "item:milk"), waitingChanges(rows, Account("brad", null), moshi).shoppingEntryIds())
-        assertEquals(setOf("entry-b"), waitingChanges(rows, Account("Amy", null), moshi).shoppingEntryIds())
+        assertEquals(setOf("entry-a", "item:milk"), waitingChanges(rows, Account("brad", null), moshi).goneEntryIds())
+        assertEquals(setOf("entry-b"), waitingChanges(rows, Account("Amy", null), moshi).goneEntryIds())
+    }
+
+    private fun onEntry(id: String, type: String, entry: String = "e1") = PendingMutationEntity(
+        id = id,
+        type = type,
+        payloadJson = moshi.adapter(PendingPayload::class.java).toJson(
+            PendingPayload(
+                entry_id = entry,
+                name = "Milk",
+                new_entry = ShoppingItemCreateRequest(id = entry, collection_id = "c1", name = "Milk", quantity = 2)
+                    .takeIf { type == ADD_SHOPPING_ENTRY },
+            ),
+        ),
+    )
+
+    private val added = """{"id":"e1","collection_id":"c1","name":"Milk","quantity":2,"created_at":"x"}"""
+
+    @Test fun `an entry added offline is sent before it is checked off`() {
+        val feed = FakeFeed()
+        reply(201, added)
+        reply(200)
+        assertTrue(drain(FakeDao(onEntry("a", ADD_SHOPPING_ENTRY), onEntry("b", "PURCHASE_SHOPPING_ITEM")), feed = feed))
+        val request = server.takeRequest()
+        assertEquals("POST /api/lists", "${request.method} ${request.path}")
+        assertEquals(
+            """{"id":"e1","collection_id":"c1","name":"Milk","quantity":2,"list_type":"groceries"}""",
+            request.body.readUtf8(),
+        )
+        assertEquals("/api/lists/e1/purchase", server.takeRequest().path)
+        assertTrue(feed.ids.isEmpty())
+
+        reply(201, added)
+        assertTrue(drain(FakeDao(onEntry("a", ADD_SHOPPING_ENTRY)), feed = feed))
+        assertEquals(listOf("e1"), feed.ids)
+
+        // The answer to the first attempt was lost, and somebody purchased it since.
+        reply(201, added.replace("}", ""","purchased_at":"x"}"""))
+        assertTrue(drain(FakeDao(onEntry("a", ADD_SHOPPING_ENTRY)), feed = feed))
+        assertTrue(feed.ids.isEmpty())
+    }
+
+    @Test fun `changes to an entry wait until it is added`() {
+        val dao = FakeDao(
+            onEntry("a", ADD_SHOPPING_ENTRY), onEntry("b", "PURCHASE_SHOPPING_ITEM"),
+            onEntry("c", DELETE_SHOPPING_ENTRY, "e2"),
+        )
+        reply(500)
+        reply(204, "")
+        assertFalse(drain(dao))
+        assertEquals(listOf("a", "b"), dao.rows.map { it.id })
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `an entry that could not be added cannot be checked off either`() {
+        val dao = FakeDao(onEntry("a", ADD_SHOPPING_ENTRY), onEntry("b", "PURCHASE_SHOPPING_ITEM"))
+        reply(403, """{"detail":"Forbidden"}""")
+        assertTrue(drain(dao))
+        assertEquals(1, server.requestCount)
+        assertEquals(listOf("a" to 403, "b" to 403), dao.rows.map { it.id to it.refusedStatus })
+    }
+
+    @Test fun `a refused entry is remembered when sending is cut short`() {
+        val refused = onEntry("a", ADD_SHOPPING_ENTRY).copy(refusedStatus = 403, refusedDetail = "Forbidden")
+        val dao = FakeDao(refused, onEntry("b", "PURCHASE_SHOPPING_ITEM"))
+        assertTrue(drain(dao))
+        assertEquals(listOf("a" to 403, "b" to 403), dao.rows.map { it.id to it.refusedStatus })
+        val deleted = FakeDao(refused, onEntry("b", DELETE_SHOPPING_ENTRY))
+        assertTrue(drain(deleted))
+        assertTrue(deleted.rows.isEmpty())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `an entry that could not be added and was deleted needs no message`() {
+        val dao = FakeDao(onEntry("a", ADD_SHOPPING_ENTRY), onEntry("b", DELETE_SHOPPING_ENTRY))
+        reply(403, """{"detail":"Forbidden"}""")
+        assertTrue(drain(dao))
+        assertEquals(1, server.requestCount)
+        assertTrue(dao.rows.isEmpty())
+    }
+
+    @Test fun `an entry that is gone counts as deleted`() {
+        val inStock = PendingMutationEntity("c", MARK_IN_STOCK, """{"item_id":"milk","name":"Milk"}""")
+        val feed = FakeFeed("e1", "item:milk", "e2")
+        reply(404, """{"detail":"Not found"}""")
+        reply(200, """{"id":"milk"}""")
+        reply(403, """{"detail":"Forbidden"}""")
+        val dao = FakeDao(onEntry("a", DELETE_SHOPPING_ENTRY), inStock, onEntry("b", DELETE_SHOPPING_ENTRY, "e2"))
+        assertTrue(drain(dao, feed = feed))
+        assertEquals("DELETE /api/lists/e1", server.takeRequest().let { "${it.method} ${it.path}" })
+        val request = server.takeRequest()
+        assertEquals("PATCH /api/items/milk", "${request.method} ${request.path}")
+        assertEquals("""{"depleted":false}""", request.body.readUtf8())
+        assertEquals(listOf("b" to 403), dao.rows.map { it.id to it.refusedStatus })
+        assertEquals(listOf("e2"), feed.ids)
     }
 
     private fun completion(id: String, type: String, payload: String) =

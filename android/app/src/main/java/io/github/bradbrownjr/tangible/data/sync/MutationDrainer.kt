@@ -9,15 +9,18 @@ import io.github.bradbrownjr.tangible.data.local.SavedReplies
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.remote.ChoreCompletePayloadDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
+import io.github.bradbrownjr.tangible.data.remote.ItemPatch
 import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
 import io.github.bradbrownjr.tangible.data.remote.RestockRequest
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.remote.TaskCompleteDto
 import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
 import io.github.bradbrownjr.tangible.data.repo.SavedCopy
+import io.github.bradbrownjr.tangible.data.repo.addNew
 import io.github.bradbrownjr.tangible.data.repo.choreChanged
 import io.github.bradbrownjr.tangible.data.repo.choreCreated
 import io.github.bradbrownjr.tangible.data.repo.taskClosed
+import kotlinx.coroutines.flow.first
 import retrofit2.HttpException
 import java.io.IOException
 import java.time.Instant
@@ -43,7 +46,10 @@ class MutationDrainer @Inject constructor(
     /** Returns false when something is left that should be tried again later. */
     suspend fun drain(account: Account?): Boolean {
         var allSent = true
-        // Chores with a completion that has to be tried again. Later ones wait for it.
+        // New entries the server refused, also in an earlier run that was cut short.
+        val notAdded = dao.observeRefused().first().filter { it.type == ADD_SHOPPING_ENTRY }
+            .associateByTo(mutableMapOf()) { it.payload(moshi)?.sentInOrder() }
+        // Chores and entries with a change that has to be tried again. Later ones wait for it.
         val held = mutableSetOf<String>()
         for (mutation in dao.getWaiting()) {
             val payload = mutation.payload(moshi)
@@ -51,7 +57,18 @@ class MutationDrainer @Inject constructor(
                 // Waits until the person who made the change signs in again.
                 continue
             }
-            if (payload?.chore_id in held) continue
+            val subject = payload?.sentInOrder()
+            if (subject in held) continue
+            notAdded[subject]?.takeIf { subject != null }?.let { add ->
+                if (mutation.type == DELETE_SHOPPING_ENTRY) {
+                    // The user wants neither, so there is nothing to tell.
+                    dao.delete(add.id)
+                    dao.delete(mutation.id)
+                } else {
+                    dao.markRefused(mutation.id, add.refusedStatus ?: REFUSED_UNREADABLE, add.refusedDetail)
+                }
+                continue
+            }
             try {
                 if (payload == null || !send(mutation, payload)) {
                     // Cannot be read, which no retry would fix.
@@ -68,18 +85,23 @@ class MutationDrainer @Inject constructor(
                 if (detail == null) {
                     // Later changes may still go through.
                     allSent = false
-                    payload?.chore_id?.let(held::add)
+                    subject?.let(held::add)
                     continue
                 }
                 if (!alreadyDone(mutation, e)) {
                     dao.markRefused(mutation.id, e.code(), detail)
+                    if (mutation.type == ADD_SHOPPING_ENTRY) {
+                        notAdded[subject] = mutation.copy(refusedStatus = e.code(), refusedDetail = detail)
+                    }
                     continue
                 }
             } catch (e: JsonDataException) {
                 // The server accepted the change; only its reply was unexpected.
             }
             // The saved lists first, or it would be back on them for a moment.
-            payload?.shoppingEntryId()?.let { entry -> copy.change({}) { shoppingFeed.delete(entry) } }
+            if (mutation.type != ADD_SHOPPING_ENTRY) {
+                payload?.shoppingEntryId()?.let { entry -> copy.change({}) { shoppingFeed.delete(entry) } }
+            }
             payload?.task_id?.let { task -> copy.change({}) { saved.taskClosed(task) } }
             dao.delete(mutation.id)
         }
@@ -106,6 +128,12 @@ class MutationDrainer @Inject constructor(
                     idempotencyKey = mutation.id,
                 )
             }
+            ADD_SHOPPING_ENTRY -> {
+                val entry = payload.new_entry ?: return false
+                copy.change({ api.createShoppingItem(entry) }) { shoppingFeed.addNew(it) }
+            }
+            DELETE_SHOPPING_ENTRY -> api.deleteShoppingItem(payload.entry_id ?: return false)
+            MARK_IN_STOCK -> api.patchItem(payload.item_id ?: return false, ItemPatch(depleted = false))
             "CREATE_CHORE" -> {
                 val chore = ChoreCreateDto(
                     name = payload.name ?: return false,
@@ -133,12 +161,15 @@ class MutationDrainer @Inject constructor(
     }
 
     /**
-     * An entry that is already purchased, or a task that is already completed, is
-     * what the user wanted. It also happens when the first request arrived but its
+     * An entry that is already purchased or deleted, or a task that is already
+     * completed, is what the user wanted. It also happens when the first request arrived but its
      * reply was lost. Not for chores: a 409 can also mean that it is no longer due.
      */
-    private fun alreadyDone(mutation: PendingMutationEntity, e: HttpException): Boolean =
-        mutation.type in setOf("PURCHASE_SHOPPING_ITEM", "COMPLETE_TASK") && e.code() == 409
+    private fun alreadyDone(mutation: PendingMutationEntity, e: HttpException): Boolean = when (mutation.type) {
+        "PURCHASE_SHOPPING_ITEM", "COMPLETE_TASK" -> e.code() == 409
+        DELETE_SHOPPING_ENTRY, MARK_IN_STOCK -> e.code() == 404
+        else -> false
+    }
 
     /**
      * The reason given for a refusal that will not change, such as "no access".

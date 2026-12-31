@@ -240,7 +240,7 @@ Short lists that are only read as a whole are kept as the server sent them, in
 can tell "nothing saved" from "nothing there".
 
 A change that waits to be sent is shown as made. The repository combines the saved
-copy with `MutationQueue.waiting` for that (see `withCompletions`). It does not
+copy with `MutationQueue.waiting` for that (see `withCompletions` and `withWaiting`). It does not
 write a guess to the saved copy, so a refused change undoes itself.
 
 Never show a spinner instead of saved data, and never close a dialog before the
