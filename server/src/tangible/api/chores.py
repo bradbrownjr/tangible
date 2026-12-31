@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session as DBSession
 from tangible.auth.deps import AuthContext, collection_role, require_user
 from tangible.db import get_session
 from tangible.models import Chore, ChoreCompletion, Collection, Item
-from tangible.models.base import as_utc, completion_time
+from tangible.models.base import as_utc, completion_time, nulls_last
 from tangible.schemas import (
     ChoreCompletePayload,
     ChoreCompletionRead,
@@ -99,7 +99,7 @@ def list_standalone_chores(
             Chore.collection_id.is_(None),
             or_(Chore.interval_days.isnot(None), Chore.last_completed_at.is_(None)),
         )
-        .order_by(Chore.next_due_at.nullslast())
+        .order_by(*nulls_last(Chore.next_due_at))
     ).all()
     return [ChoreRead.model_validate(r) for r in rows]
 
@@ -138,7 +138,7 @@ def list_chores(
             Chore.collection_id == collection_id,
             or_(Chore.interval_days.isnot(None), Chore.last_completed_at.is_(None)),
         )
-        .order_by(Chore.next_due_at.nullslast())
+        .order_by(*nulls_last(Chore.next_due_at))
     ).all()
     return [ChoreRead.model_validate(r) for r in rows]
 

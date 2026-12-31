@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 from sqlalchemy.orm import sessionmaker
 
-from tangible.models.base import as_utc
+from tangible.models.base import as_utc, nulls_last
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
 
@@ -126,7 +126,7 @@ async def _chore_list(session: TelnetSession) -> None:
                     (Chore.collection_id.isnot(None)) & _auth_filter(user, Collection),
                 )
             )
-            .order_by(Chore.next_due_at.asc().nullslast())
+            .order_by(*nulls_last(Chore.next_due_at))
         ).all()
 
     if not rows:
@@ -205,7 +205,7 @@ async def _chore_list(session: TelnetSession) -> None:
                                     (Chore.collection_id.isnot(None)) & _auth_filter(user, Collection),
                                 )
                             )
-                            .order_by(Chore.next_due_at.asc().nullslast())
+                            .order_by(*nulls_last(Chore.next_due_at))
                         ).all()
                         total = len(rows)
                         total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -354,7 +354,7 @@ async def _maint_list(session: TelnetSession) -> None:
             .join(Item, MaintenanceTask.item_id == Item.id)
             .join(Item.collection)
             .where(_auth_filter(user, Collection))
-            .order_by(MaintenanceTask.next_due_at.asc().nullslast())
+            .order_by(*nulls_last(MaintenanceTask.next_due_at))
         ).all()
 
     if not rows:
@@ -430,7 +430,7 @@ async def _maint_list(session: TelnetSession) -> None:
                             .join(Item, MaintenanceTask.item_id == Item.id)
                             .join(Item.collection)
                             .where(_auth_filter(user, Collection))
-                            .order_by(MaintenanceTask.next_due_at.asc().nullslast())
+                            .order_by(*nulls_last(MaintenanceTask.next_due_at))
                         ).all()
                         total = len(rows)
                         total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)

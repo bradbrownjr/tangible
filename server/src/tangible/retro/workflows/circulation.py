@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select, update
 from sqlalchemy.orm import sessionmaker
 
-from tangible.models.base import as_utc
+from tangible.models.base import as_utc, nulls_last
 from tangible.retro.access import can_edit
 from tangible.retro.command_router import CommandExit
 from tangible.retro.layout import Screen, clear_screen
@@ -334,7 +334,7 @@ async def _active_loans(session: TelnetSession) -> None:
                 Loan.returned_at.is_(None),
                 _auth_filter(user, Collection),
             )
-            .order_by(Loan.due_at.asc().nullslast())
+            .order_by(*nulls_last(Loan.due_at))
         ).all()
 
     if not rows:

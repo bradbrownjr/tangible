@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm import sessionmaker
 
 from tangible.db import get_engine
+from tangible.models.base import nulls_last
 from tangible.retro.access import (
     can_edit,
     can_edit_chore,
@@ -1049,7 +1050,7 @@ def _page_tasks(db: DBSession, username: str, show_done: bool, coll_id: str) -> 
         stmt = stmt.where(StandaloneTask.completed_at.isnot(None))
     else:
         stmt = stmt.where(StandaloneTask.completed_at.is_(None))
-    stmt = stmt.order_by(StandaloneTask.due_at.nullslast(), StandaloneTask.created_at)
+    stmt = stmt.order_by(*nulls_last(StandaloneTask.due_at), StandaloneTask.created_at)
     tasks = db.scalars(stmt).all()
 
     toggle_url = f"/tasks?done={'0' if show_done else '1'}"
@@ -1166,7 +1167,7 @@ def _page_chores(db: DBSession, username: str) -> bytes:
     chores = db.scalars(
         select(Chore).where(
             (Chore.collection_id.in_(coll_ids)) | (Chore.owner_user_id == user.id)
-        ).order_by(Chore.next_due_at.nullslast(), Chore.name)
+        ).order_by(*nulls_last(Chore.next_due_at), Chore.name)
     ).all()
 
     body = ""
@@ -1232,7 +1233,7 @@ def _page_maintenance(db: DBSession, username: str) -> bytes:
         select(MaintenanceTask)
         .join(Item, MaintenanceTask.item_id == Item.id)
         .where(Item.collection_id.in_(coll_ids))
-        .order_by(MaintenanceTask.next_due_at.nullslast(), MaintenanceTask.name)
+        .order_by(*nulls_last(MaintenanceTask.next_due_at), MaintenanceTask.name)
     ).all()
 
     body = ""

@@ -5,10 +5,11 @@ from __future__ import annotations
 import secrets
 import time
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import ColumnElement, DateTime, String
 from sqlalchemy.engine import Dialect
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
 # A small ULID-like 26-char Crockford base32 ID; sortable by time.
@@ -38,6 +39,15 @@ def as_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def nulls_last(column: InstrumentedAttribute[Any]) -> tuple[ColumnElement[Any], ...]:
+    """Order by ``column`` with empty values last: ``order_by(*nulls_last(column))``.
+
+    MySQL and MariaDB do not know ``NULLS LAST``, which SQLAlchemy's own
+    ``nullslast()`` writes.
+    """
+    return column.is_(None), column.asc()
 
 
 def completion_time(done_at: datetime | None) -> datetime:

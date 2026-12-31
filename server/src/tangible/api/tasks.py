@@ -19,7 +19,7 @@ from tangible.models import (
     StandaloneTask,
     User,
 )
-from tangible.models.base import completion_time
+from tangible.models.base import completion_time, nulls_last
 from tangible.schemas import (
     ScoreboardEntry,
     StandaloneTaskComplete,
@@ -74,7 +74,7 @@ def list_tasks(
     if collection_id is not None:
         _require_role(db, auth, collection_id, _VIEWER_ROLES)
         stmt = stmt.where(StandaloneTask.collection_id == collection_id)
-    stmt = stmt.order_by(StandaloneTask.due_at.nullslast())
+    stmt = stmt.order_by(*nulls_last(StandaloneTask.due_at))
 
     out: list[StandaloneTaskRead] = []
     for task in db.scalars(stmt).all():
