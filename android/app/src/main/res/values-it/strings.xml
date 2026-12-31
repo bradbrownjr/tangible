@@ -246,6 +246,7 @@
     <!-- Alert kind labels -->
     <string name="alert_maintenance">Manutenzione</string>
     <string name="alert_chore">Attività</string>
+    <string name="alert_task">Attività singola</string>
     <string name="alert_use_by">Scadenza</string>
     <string name="alert_expires">Scadenza</string>
     <string name="alert_package">Lotto</string>
@@ -330,13 +331,18 @@
     <string name="refused_purchase">Segna come acquistato: %s</string>
     <string name="refused_restock">Rifornisci: %s</string>
     <string name="refused_chore">Aggiungi attività: %s</string>
+    <string name="refused_complete_chore">Completa attività: %s</string>
+    <string name="refused_complete_task">Completa attività singola: %s</string>
     <string name="refused_reason_no_access">Il tuo account non può modificare questa collezione.</string>
     <string name="refused_reason_deleted">La voce è stata eliminata.</string>
+    <string name="refused_reason_not_due">Qualcuno l\'ha completata prima, o la scadenza è stata spostata.</string>
     <string name="refused_reason_collection_deleted">La collezione è stata eliminata.</string>
     <string name="refused_reason_unreadable">Impossibile leggere la modifica salvata.</string>
     <string name="refused_reason_other">Messaggio del server: %s</string>
     <string name="offline_banner">Server non raggiungibile. Vengono mostrati i dati salvati su questo telefono.</string>
     <string name="offline_banner_shopping">Server non raggiungibile. Viene mostrata la lista salvata. Le voci spuntate verranno inviate più tardi.</string>
+    <string name="offline_banner_tasks">Server non raggiungibile. Vengono mostrati i dati salvati su questo telefono. Le attività completate verranno inviate più tardi.</string>
+    <string name="chore_added_later">Server non raggiungibile. \"%s\" verrà aggiunta quando sarà di nuovo raggiungibile.</string>
     <string name="offline_nothing_saved">Il server non è raggiungibile e su questo telefono non c\'è nulla di salvato da mostrare qui.</string>
     <string name="offline_not_saved">Il server non è raggiungibile, quindi la modifica non è stata salvata. Riprova quando sei connesso.</string>
 </resources>

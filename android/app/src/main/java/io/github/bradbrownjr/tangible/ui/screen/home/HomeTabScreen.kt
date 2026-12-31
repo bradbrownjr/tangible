@@ -69,13 +69,16 @@ import io.github.bradbrownjr.tangible.data.remote.ItemDto
 import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.remote.isUnreachable
+import io.github.bradbrownjr.tangible.data.repo.AlertRepository
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
 import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
+import io.github.bradbrownjr.tangible.data.repo.within
 import io.github.bradbrownjr.tangible.ui.OfflineBanner
 import io.github.bradbrownjr.tangible.ui.ChangeError
 import io.github.bradbrownjr.tangible.ui.UiError
 import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.failureOf
 import io.github.bradbrownjr.tangible.ui.changeText
 import io.github.bradbrownjr.tangible.ui.toUiError
 import kotlinx.coroutines.CancellationException
@@ -119,6 +122,7 @@ class HomeTabViewModel @Inject constructor(
     private val items: ItemRepository,
     private val collectionsRepo: CollectionRepository,
     private val shoppingRepo: ShoppingRepository,
+    private val alerts: AlertRepository,
     private val serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUi())
@@ -134,11 +138,13 @@ class HomeTabViewModel @Inject constructor(
             collectionsRepo.observe().collect { cols -> _state.update { it.copy(collections = cols) } }
         }
         viewModelScope.launch {
-            try {
-                val count = api.getAlerts(withinDays = 30).size
-                _state.update { it.copy(alertCount = count) }
-            } catch (_: Throwable) { /* non-fatal */ }
+            alerts.observe().collect { all ->
+                _state.update { it.copy(alertCount = all.orEmpty().within(days = 30).size) }
+            }
         }
+        // Only a number: if it fails, the last known one stays.
+        viewModelScope.launch { failureOf { alerts.refresh() } }
+        viewModelScope.launch { serverStatus.backOnline.collect { failureOf { alerts.refresh() } } }
         viewModelScope.launch { serverStatus.backOnline.collect { search() } }
     }
 

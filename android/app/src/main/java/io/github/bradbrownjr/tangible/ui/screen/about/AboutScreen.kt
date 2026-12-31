@@ -385,12 +385,17 @@ private val ANDROID_USER_GUIDE = """
 - Scan a barcode from the shopping list to look up a product and add it by name.
 - Tap the check button on any item to mark it as purchased.
 
+## Chores and tasks
+- The Tasks tab has your own chores, the tasks of all your collections, and the scoreboard.
+- A collection's chores are behind the chores icon at the top of the collection.
+- A chore can be completed once it is due.
+
 ## Settings
 - Hamburger menu → Settings.
 - Change server URL, test the connection, or sign out.
 
 ## Offline
-- Collections, items, lists and stores are saved on the phone, so you can look at them when your server can't be reached.
-- Entries you check off a list, items you restock and chores you add are sent later. Other changes need a connection.
+- Collections, items, lists, stores, chores, tasks and alerts are saved on the phone, so you can look at them when your server can't be reached.
+- Entries you check off a list, items you restock, chores and tasks you complete and chores you add are sent later. Other changes need a connection.
 - The saved copy is updated every 15 minutes in the background.
 """.trimIndent()

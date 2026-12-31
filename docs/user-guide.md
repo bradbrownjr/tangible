@@ -331,8 +331,9 @@ The Android app is offline-first:
 2. Open the app and enter your **server URL** (e.g.
    `https://tangible.example.com`) plus your username/password. The app
    exchanges them for a long-lived API token.
-3. Pick a collection. The app keeps a copy of your collections, items and
-   shopping lists on the phone, so you can use them without signal.
+3. Pick a collection. The app keeps a copy of your collections, items,
+   shopping lists, chores, tasks and alerts on the phone, so you can use
+   them without signal.
 4. **Add items** including from the **Barcode scanner** (CameraX +
    ML Kit). Scanning an EAN/UPC pre-fills the identifier; combine with
    the URL scraper on the web side to enrich later.
@@ -343,8 +344,8 @@ The Android app is offline-first:
    immediately fetch the latest items from the server, without waiting
    for the background worker.
 7. A **sync worker** runs every 15 minutes to fetch changes from the
-   server. Purchases, restocks and new chores made without a connection
-   are saved and sent later. Other edits need a connection; see the
+   server. Purchases, restocks, completed chores and tasks, and new
+   chores made without a connection are saved and sent later. Other edits need a connection; see the
    [Android guide](android-user-guide.md#offline-behaviour).
 
 If you previously enrolled the device against a different server,

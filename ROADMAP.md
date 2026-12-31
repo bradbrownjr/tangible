@@ -1907,14 +1907,16 @@ Shipped in v0.26.0:
 - **Large collections**: all items are loaded, not only the first 100.
 - **Opened photos** are kept and shown offline.
 
+Shipped in v0.27.0:
+
+- **Chores, tasks, the scoreboard and alerts** open from the saved copy.
+- **Completing a chore or a task offline** is queued and sent with the time it was
+  done.
+
 Remaining:
 
-- **Save chores, tasks, maintenance and alerts** `[sonnet]` : the Tasks and Alerts
-  tabs and a collection's chores still show an error offline
-  (`MaintenanceScreen.kt`, `ChoresScreen.kt`, `AlertsScreen.kt`).
-- **Queue more changes** `[sonnet]` : completing a chore, completing a task, and
-  adding or deleting shopping entries are the next most valuable. Each needs an
-  `Idempotency-Key` check on the server first.
+- **Queue more changes** `[sonnet]` : adding and deleting shopping entries are the
+  next most valuable. Adding needs an `Idempotency-Key` check on the server first.
 - **Photos ahead of time** `[sonnet]` : download item thumbnails during
   `ServerData.refresh()`, with a set limit on the space they use. Today a photo is
   only there if it was opened before.

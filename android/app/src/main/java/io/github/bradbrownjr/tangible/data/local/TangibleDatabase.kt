@@ -112,6 +112,7 @@ interface CollectionDao {
         upsertAll(rows)
         deleteOrphanedItems()
         deleteOrphanedLocations()
+        deleteOrphanedChores()
     }
 
     @Transaction
@@ -119,6 +120,7 @@ interface CollectionDao {
         deleteRow(id)
         deleteOrphanedItems()
         deleteOrphanedLocations()
+        deleteOrphanedChores()
     }
 
     @Query("DELETE FROM collections WHERE id = :id")
@@ -129,6 +131,10 @@ interface CollectionDao {
 
     @Query("DELETE FROM locations WHERE collection_id NOT IN (SELECT id FROM collections)")
     suspend fun deleteOrphanedLocations()
+
+    /** Those are saved under "chores:" and the collection's id, see ChoreRepository. */
+    @Query("DELETE FROM saved_replies WHERE `key` LIKE 'chores:%' AND substr(`key`, 8) NOT IN (SELECT id FROM collections)")
+    suspend fun deleteOrphanedChores()
 
     @Query("DELETE FROM collections")
     suspend fun clear()
@@ -286,7 +292,8 @@ interface SavedReplyDao {
 data class PendingMutationEntity(
     /** UUID — also used as the Idempotency-Key header sent to the server. */
     @PrimaryKey val id: String,
-    /** One of: PURCHASE_SHOPPING_ITEM, RESTOCK_DEPLETED_ITEM, CREATE_CHORE. */
+    /** One of: PURCHASE_SHOPPING_ITEM, RESTOCK_DEPLETED_ITEM, CREATE_CHORE,
+     *  COMPLETE_CHORE, COMPLETE_TASK. */
     val type: String,
     /** JSON-encoded mutation arguments. */
     @ColumnInfo(name = "payload_json") val payloadJson: String,
@@ -302,7 +309,7 @@ interface PendingMutationDao {
     @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL ORDER BY created_at ASC")
     suspend fun getWaiting(): List<PendingMutationEntity>
 
-    @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL")
+    @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL ORDER BY created_at ASC")
     fun observeWaiting(): Flow<List<PendingMutationEntity>>
 
     @Query("SELECT * FROM pending_mutations WHERE refused_status IS NOT NULL ORDER BY created_at ASC")

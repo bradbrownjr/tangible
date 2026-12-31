@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,50 +41,79 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.localDateLabel
 import io.github.bradbrownjr.tangible.data.remote.DueAlertDto
-import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
+import io.github.bradbrownjr.tangible.data.repo.AlertRepository
+import io.github.bradbrownjr.tangible.data.repo.MAX_ALERT_DAYS
+import io.github.bradbrownjr.tangible.data.repo.isOverdue
+import io.github.bradbrownjr.tangible.data.repo.within
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.failureOf
+import io.github.bradbrownjr.tangible.ui.rememberNow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import javax.inject.Inject
 
 // ── ViewModel ─────────────────────────────────────────────────────────────────
 
 data class AlertsUi(
-    val alerts: List<DueAlertDto> = emptyList(),
+    /** For the chosen number of days. Null if no alerts were ever saved. */
+    val alerts: List<DueAlertDto>? = null,
     val loading: Boolean = false,
+    /** Why the last refresh failed. Only matters where nothing is saved. */
+    val loadError: UiError? = null,
     val withinDays: Int = 30,
     val selectedKind: String? = null,
 )
 
 @HiltViewModel
 class AlertsViewModel @Inject constructor(
-    private val api: TangibleApi,
+    private val repo: AlertRepository,
+    serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(AlertsUi())
     val state: StateFlow<AlertsUi> = _state.asStateFlow()
 
-    init { refresh() }
+    /** The saved alerts, for all days. */
+    private var saved: List<DueAlertDto>? = null
+    private var refreshJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repo.observe().collect { alerts ->
+                saved = alerts
+                show()
+            }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { refresh() } }
+        refresh()
+    }
+
+    /** The days count from now, so this has to be done again as time passes. */
+    fun show() = _state.update { it.copy(alerts = saved?.within(it.withinDays)) }
 
     fun refresh() {
-        if (_state.value.loading) return
-        _state.value = _state.value.copy(loading = true)
-        viewModelScope.launch {
-            val alerts = try {
-                api.getAlerts(withinDays = _state.value.withinDays)
-            } catch (_: Throwable) { emptyList() }
-            _state.value = _state.value.copy(alerts = alerts, loading = false)
+        refreshJob?.cancel()
+        _state.update { it.copy(loading = true, loadError = null) }
+        refreshJob = viewModelScope.launch {
+            val failure = failureOf { repo.refresh() }
+            _state.update { it.copy(loading = false, loadError = failure) }
         }
     }
 
     fun setWithinDays(days: Int) {
-        _state.value = _state.value.copy(withinDays = days, alerts = emptyList())
-        refresh()
+        _state.update { it.copy(withinDays = days) }
+        show()
     }
 
-    fun setKindFilter(kind: String?) {
-        _state.value = _state.value.copy(selectedKind = kind)
-    }
+    fun setKindFilter(kind: String?) = _state.update { it.copy(selectedKind = kind) }
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
@@ -91,6 +121,7 @@ class AlertsViewModel @Inject constructor(
 private val KIND_LABEL_RES = mapOf(
     "maintenance_due" to R.string.alert_maintenance,
     "chore_due"       to R.string.alert_chore,
+    "task_due"        to R.string.alert_task,
     "item_use_by"     to R.string.alert_use_by,
     "item_expires"    to R.string.alert_expires,
     "lot_use_by"      to R.string.alert_package,
@@ -105,10 +136,14 @@ fun AlertsScreen(
     vm: AlertsViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsState()
-    val allKinds = s.alerts.map { it.kind }.distinct().sorted()
-    val visibleAlerts = (if (s.selectedKind == null) s.alerts
-                         else s.alerts.filter { it.kind == s.selectedKind })
-        .sortedWith(compareBy({ it.severity != "critical" }, { it.due_at ?: "" }))
+    val now = rememberNow()
+    LaunchedEffect(now) { vm.show() }
+    val alerts = s.alerts.orEmpty()
+    // The chosen kind too, or its button would be gone when its last alert is.
+    val allKinds = (alerts.map { it.kind } + listOfNotNull(s.selectedKind)).distinct().sorted()
+    val visibleAlerts = (if (s.selectedKind == null) alerts
+                         else alerts.filter { it.kind == s.selectedKind })
+        .sortedWith(compareBy({ !it.isOverdue(now) }, { it.due_at ?: "" }))
 
     Scaffold(
         topBar = {
@@ -147,7 +182,7 @@ fun AlertsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(horizontal = 16.dp),
                     ) {
-                        listOf(7, 14, 30, 60, 90).forEach { days ->
+                        listOf(7, 14, 30, 60, MAX_ALERT_DAYS).forEach { days ->
                             FilterChip(
                                 selected = s.withinDays == days,
                                 onClick = { vm.setWithinDays(days) },
@@ -156,6 +191,7 @@ fun AlertsScreen(
                         }
                     }
                 }
+                OfflineBanner()
             }
         },
         contentWindowInsets = WindowInsets(0),
@@ -193,7 +229,9 @@ fun AlertsScreen(
             }
 
             // Loading / empty / list
-            if (s.loading && s.alerts.isEmpty()) {
+            if (s.alerts == null && s.loadError != null) {
+                item { LoadErrorMessage(s.loadError!!, onRetry = vm::refresh, Modifier.fillMaxWidth()) }
+            } else if (s.alerts == null) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -211,7 +249,7 @@ fun AlertsScreen(
                 }
             } else {
                 items(visibleAlerts, key = { it.id }) { alert ->
-                    AlertCard(alert)
+                    AlertCard(alert, now)
                 }
             }
         }
@@ -219,8 +257,8 @@ fun AlertsScreen(
 }
 
 @Composable
-private fun AlertCard(alert: DueAlertDto) {
-    val isOverdue = alert.severity == "critical"
+private fun AlertCard(alert: DueAlertDto, now: Instant) {
+    val isOverdue = alert.isOverdue(now)
     val kindLabel = KIND_LABEL_RES[alert.kind]?.let { stringResource(it) } ?: alert.kind
     Card(
         modifier = Modifier.fillMaxWidth(),

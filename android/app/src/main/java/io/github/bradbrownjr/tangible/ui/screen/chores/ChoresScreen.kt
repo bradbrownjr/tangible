@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
@@ -24,21 +25,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,30 +52,54 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
+import io.github.bradbrownjr.tangible.data.isDayOrEmpty
 import io.github.bradbrownjr.tangible.data.localDateLabel
-import io.github.bradbrownjr.tangible.data.remote.ChoreCompletePayloadDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.ChoreDto
-import io.github.bradbrownjr.tangible.data.remote.TangibleApi
-import io.github.bradbrownjr.tangible.data.sync.MutationQueue
-import io.github.bradbrownjr.tangible.data.sync.PendingPayload
-import kotlinx.coroutines.CancellationException
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
+import io.github.bradbrownjr.tangible.data.repo.ChoreRepository
+import io.github.bradbrownjr.tangible.data.repo.canComplete
+import io.github.bradbrownjr.tangible.ui.ChangeError
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.failureOf
+import io.github.bradbrownjr.tangible.ui.rememberAddedLaterSnackbar
+import io.github.bradbrownjr.tangible.ui.rememberNow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import javax.inject.Inject
 
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
 
+/** What is open over the list. Not data classes: opening the same one again is a new one. */
+sealed interface ChoreDialog {
+    class Add : ChoreDialog
+    class Complete(val chore: ChoreDto) : ChoreDialog
+    class Delete(val chore: ChoreDto) : ChoreDialog
+}
+
 data class ChoresUi(
-    val collectionId: String = "",
     val collectionName: String = "",
-    val chores: List<ChoreDto> = emptyList(),
+    /** Null if they were never saved on this phone. */
+    val chores: List<ChoreDto>? = null,
     val loading: Boolean = false,
-    val error: String? = null,
+    /** Why the last refresh failed. Only matters where nothing is saved. */
+    val loadError: UiError? = null,
+    val dialog: ChoreDialog? = null,
+    /** The dialog is sending. It stays open if that fails, and shows [error]. */
+    val saving: Boolean = false,
+    val error: UiError? = null,
+    /** Name of a new chore that waits for the server, until the user was told. */
+    val addedLater: String? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -83,110 +108,71 @@ data class ChoresUi(
 
 @HiltViewModel
 class ChoresViewModel @Inject constructor(
-    private val api: TangibleApi,
-    private val mutations: MutationQueue,
+    private val repo: ChoreRepository,
+    serverStatus: ServerStatus,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val collectionId: String = checkNotNull(savedStateHandle["collectionId"])
-    private val collectionName: String = savedStateHandle["collectionName"] ?: ""
 
-    private val _state = MutableStateFlow(
-        ChoresUi(collectionId = collectionId, collectionName = collectionName)
-    )
+    private val _state = MutableStateFlow(ChoresUi(collectionName = savedStateHandle["collectionName"] ?: ""))
     val state: StateFlow<ChoresUi> = _state.asStateFlow()
+
+    private var refreshJob: Job? = null
 
     init {
         refresh()
+        viewModelScope.launch {
+            repo.observe(collectionId).collect { chores ->
+                _state.update { it.copy(chores = chores) }
+                // Deleted because the collection is not shared any more. Let the server say so.
+                if (chores == null && refreshJob?.isActive == false) refresh()
+            }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { refresh() } }
     }
 
     fun refresh() {
-        if (_state.value.loading) return
-        _state.value = _state.value.copy(loading = true, error = null)
-        viewModelScope.launch {
-            try {
-                val chores = api.listChores(collectionId)
-                _state.value = _state.value.copy(chores = chores, loading = false)
-            } catch (e: Throwable) {
-                _state.value = _state.value.copy(loading = false, error = e.message)
-            }
+        refreshJob?.cancel()
+        _state.update { it.copy(loading = true, loadError = null) }
+        refreshJob = viewModelScope.launch {
+            val failure = failureOf { repo.refresh(collectionId) }
+            _state.update { it.copy(loading = false, loadError = failure) }
         }
     }
 
-    fun createChore(
-        name: String,
-        notes: String?,
-        intervalDays: Int?,
-        nextDueAt: String?,
-        onDone: () -> Unit,
-    ) {
+    fun open(dialog: ChoreDialog?) = _state.update { it.copy(dialog = dialog, saving = false, error = null) }
+
+    /** Sends what was typed in the open dialog, then closes it unless the user already did. */
+    private fun save(send: suspend () -> Unit) {
+        val own = _state.value.dialog
+        if (own == null || _state.value.saving) return
+        _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
-            val new = ChoreCreateDto(
-                name = name,
-                notes = notes?.takeIf { it.isNotBlank() },
-                interval_days = intervalDays,
-                next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
-            )
-            val payload = PendingPayload(
-                collection_id = collectionId,
-                name = new.name,
-                notes = new.notes,
-                interval_days = new.interval_days,
-                next_due_at = new.next_due_at,
-            )
-            try {
-                val chore = mutations.sendOrQueue("CREATE_CHORE", payload) { key ->
-                    api.createChore(collectionId, new, key)
+            val failure = failureOf(send)
+            _state.update {
+                when {
+                    it.dialog !== own -> it
+                    failure == null -> it.copy(dialog = null, saving = false)
+                    else -> it.copy(saving = false, error = failure)
                 }
-                _state.value = if (chore == null) {
-                    _state.value.copy(error = "No connection — chore will sync when online")
-                } else {
-                    _state.value.copy(
-                        chores = (_state.value.chores + chore).sortedWith(
-                            compareBy(nullsLast()) { it.next_due_at }
-                        )
-                    )
-                }
-                onDone()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _state.value = _state.value.copy(error = e.message)
             }
+            // The server disagrees with what is on the screen.
+            if (failure?.unreachable == false) refresh()
         }
     }
 
-    fun completeChore(choreId: String, notes: String?, onDone: () -> Unit) {
-        viewModelScope.launch {
-            try {
-                val updated = api.completeChore(
-                    choreId,
-                    ChoreCompletePayloadDto(notes = notes?.takeIf { it.isNotBlank() }),
-                )
-                _state.value = _state.value.copy(
-                    chores = _state.value.chores
-                        .map { if (it.id == choreId) updated else it }
-                        .sortedWith(compareBy(nullsLast()) { it.next_due_at })
-                )
-                onDone()
-            } catch (e: Throwable) {
-                _state.value = _state.value.copy(error = e.message)
-            }
-        }
+    fun createChore(name: String, notes: String?, intervalDays: Int?, nextDueAt: String?) = save {
+        val sent = repo.create(collectionId, ChoreCreateDto(name, notes, intervalDays, nextDueAt))
+        if (!sent) _state.update { it.copy(addedLater = name) }
+        else if (_state.value.chores == null) refresh()
     }
 
-    fun deleteChore(choreId: String) {
-        viewModelScope.launch {
-            try {
-                api.deleteChore(choreId)
-                _state.value = _state.value.copy(
-                    chores = _state.value.chores.filter { it.id != choreId }
-                )
-            } catch (e: Throwable) {
-                _state.value = _state.value.copy(error = e.message)
-            }
-        }
-    }
+    fun completeChore(chore: ChoreDto, notes: String?) = save { repo.complete(chore, notes) }
+
+    fun deleteChore(chore: ChoreDto) = save { repo.delete(chore) }
+
+    fun clearAddedLater() = _state.update { it.copy(addedLater = null) }
 }
 
 // ---------------------------------------------------------------------------
@@ -200,26 +186,13 @@ fun ChoresScreen(
     vm: ChoresViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsState()
-    val scope = rememberCoroutineScope()
-
-    // Add chore sheet
-    var showAddSheet by remember { mutableStateOf(false) }
-    val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    // Complete chore dialog state
-    var completingChore by remember { mutableStateOf<ChoreDto?>(null) }
-    var completeNotes by remember { mutableStateOf("") }
-
-    // Delete confirm dialog state
-    var deletingChore by remember { mutableStateOf<ChoreDto?>(null) }
-
-    // Dismiss add sheet helper
-    val dismissAddSheet: () -> Unit = {
-        scope.launch { addSheetState.hide() }.invokeOnCompletion { showAddSheet = false }
-    }
+    val now = rememberNow()
+    val snackbarHostState = rememberAddedLaterSnackbar(s.addedLater, vm::clearAddedLater)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            Column {
             TopAppBar(
                 title = {
                     Text(
@@ -235,19 +208,24 @@ fun ChoresScreen(
                     }
                 },
             )
+            OfflineBanner(R.string.offline_banner_tasks)
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddSheet = true }) {
+            FloatingActionButton(onClick = { vm.open(ChoreDialog.Add()) }) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_chore))
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
+            val chores = s.chores
             when {
-                s.loading && s.chores.isEmpty() -> {
+                chores == null && s.loadError != null ->
+                    LoadErrorMessage(s.loadError!!, onRetry = vm::refresh, Modifier.align(Alignment.Center))
+                chores == null -> {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
-                s.chores.isEmpty() -> {
+                chores.isEmpty() -> {
                     Text(
                         stringResource(R.string.chores_empty),
                         modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -261,109 +239,112 @@ fun ChoresScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
                     ) {
-                        items(s.chores, key = { it.id }) { chore ->
+                        items(chores, key = { it.id }) { chore ->
                             ChoreCard(
                                 chore = chore,
-                                onComplete = {
-                                    completingChore = chore
-                                    completeNotes = ""
-                                },
-                                onDelete = { deletingChore = chore },
+                                now = now,
+                                onComplete = { vm.open(ChoreDialog.Complete(chore)) },
+                                onDelete = { vm.open(ChoreDialog.Delete(chore)) },
                             )
                         }
                     }
                 }
             }
-
-            // Inline error banner
-            s.error?.let { err ->
-                Text(
-                    err,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(16.dp),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
         }
     }
 
-    // ---- Add Chore Bottom Sheet ----
-    if (showAddSheet) {
-        AddChoreSheet(
-            sheetState = addSheetState,
-            onDismiss = dismissAddSheet,
-            onConfirm = { name, notes, intervalDays, nextDueAt ->
-                vm.createChore(name, notes, intervalDays, nextDueAt) { dismissAddSheet() }
-            },
+    when (val dialog = s.dialog) {
+        null -> Unit
+        is ChoreDialog.Add -> AddChoreSheet(
+            saving = s.saving,
+            error = s.error,
+            onDismiss = { vm.open(null) },
+            onConfirm = vm::createChore,
+        )
+        is ChoreDialog.Complete -> CompleteChoreDialog(
+            chore = dialog.chore,
+            saving = s.saving,
+            error = s.error,
+            onDismiss = { vm.open(null) },
+            onConfirm = { notes -> vm.completeChore(dialog.chore, notes) },
+        )
+        is ChoreDialog.Delete -> DeleteChoreDialog(
+            chore = dialog.chore,
+            saving = s.saving,
+            error = s.error,
+            onDismiss = { vm.open(null) },
+            onConfirm = { vm.deleteChore(dialog.chore) },
         )
     }
+}
 
-    // ---- Mark Complete Dialog ----
-    completingChore?.let { chore ->
-        AlertDialog(
-            onDismissRequest = { completingChore = null },
-            title = { Text(stringResource(R.string.chore_complete)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(chore.name, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(
-                        value = completeNotes,
-                        onValueChange = { completeNotes = it },
-                        label = { Text(stringResource(R.string.chore_complete_notes_hint)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = false,
-                        minLines = 2,
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val id = chore.id
-                    vm.completeChore(id, completeNotes.takeIf { it.isNotBlank() }) {
-                        completingChore = null
-                    }
-                }) {
-                    Text(stringResource(R.string.chore_complete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { completingChore = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
+@Composable
+private fun CompleteChoreDialog(
+    chore: ChoreDto,
+    saving: Boolean,
+    error: UiError?,
+    onDismiss: () -> Unit,
+    onConfirm: (notes: String?) -> Unit,
+) {
+    var notes by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chore_complete)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(chore.name, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text(stringResource(R.string.chore_complete_notes_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    minLines = 2,
+                )
+                ChangeError(error)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(notes.trim().ifEmpty { null }) }, enabled = !saving) {
+                Text(stringResource(R.string.chore_complete))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
 
-    // ---- Delete Confirm Dialog ----
-    deletingChore?.let { chore ->
-        AlertDialog(
-            onDismissRequest = { deletingChore = null },
-            title = { Text(stringResource(R.string.delete)) },
-            text = {
+@Composable
+private fun DeleteChoreDialog(
+    chore: ChoreDto,
+    saving: Boolean,
+    error: UiError?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete)) },
+        text = {
+            Column {
                 Text(stringResource(R.string.delete_chore_confirm, chore.name))
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        vm.deleteChore(chore.id)
-                        deletingChore = null
-                    },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingChore = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
+                ChangeError(error)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !saving,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text(stringResource(R.string.delete))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -373,6 +354,7 @@ fun ChoresScreen(
 @Composable
 private fun ChoreCard(
     chore: ChoreDto,
+    now: Instant,
     onComplete: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -427,11 +409,15 @@ private fun ChoreCard(
                 }
             }
             Row {
-                IconButton(onClick = onComplete) {
+                // Its color shows whether the button is enabled: no tint on the icon.
+                IconButton(
+                    onClick = onComplete,
+                    enabled = chore.canComplete(now),
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                ) {
                     Icon(
                         Icons.Default.AssignmentTurnedIn,
                         contentDescription = stringResource(R.string.chore_complete),
-                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
                 IconButton(onClick = onDelete) {
@@ -453,7 +439,8 @@ private fun ChoreCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddChoreSheet(
-    sheetState: androidx.compose.material3.SheetState,
+    saving: Boolean,
+    error: UiError?,
     onDismiss: () -> Unit,
     onConfirm: (name: String, notes: String?, intervalDays: Int?, nextDueAt: String?) -> Unit,
 ) {
@@ -462,15 +449,11 @@ private fun AddChoreSheet(
     var intervalText by remember { mutableStateOf("") }
     var nextDueText by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf(false) }
-
-    // Reset fields when sheet opens
-    LaunchedEffect(Unit) {
-        name = ""; notes = ""; intervalText = ""; nextDueText = ""; nameError = false
-    }
+    var dateError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
             modifier = Modifier
@@ -516,12 +499,15 @@ private fun AddChoreSheet(
 
             OutlinedTextField(
                 value = nextDueText,
-                onValueChange = { nextDueText = it },
+                onValueChange = { nextDueText = it; dateError = false },
+                isError = dateError,
                 label = { Text(stringResource(R.string.chore_next_due_hint)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 placeholder = { Text("YYYY-MM-DD") },
             )
+
+            ChangeError(error)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -532,17 +518,18 @@ private fun AddChoreSheet(
                 }
                 Button(
                     onClick = {
-                        if (name.isBlank()) {
-                            nameError = true
-                            return@Button
-                        }
+                        // Checked here, because offline the server cannot say so until later.
+                        nameError = name.isBlank()
+                        dateError = !isDayOrEmpty(nextDueText)
+                        if (nameError || dateError) return@Button
                         onConfirm(
                             name.trim(),
-                            notes.takeIf { it.isNotBlank() },
+                            notes.trim().ifEmpty { null },
                             intervalText.toIntOrNull(),
-                            nextDueText.takeIf { it.isNotBlank() },
+                            nextDueText.trim().ifEmpty { null },
                         )
                     },
+                    enabled = !saving,
                     modifier = Modifier.padding(start = 8.dp),
                 ) {
                     Text(stringResource(R.string.save))

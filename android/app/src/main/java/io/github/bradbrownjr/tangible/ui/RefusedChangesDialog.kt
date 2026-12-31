@@ -54,8 +54,8 @@ private fun RefusedChangeRow(change: RefusedChange) {
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(reason(change))
+        payload.notes?.let { Text(it) }
         if (change.type == "CREATE_CHORE") {
-            payload.notes?.let { Text(it) }
             payload.interval_days?.let { Text(stringResource(R.string.chore_interval_label, it)) }
             payload.next_due_at?.let {
                 Text(stringResource(R.string.chore_due_label, localDateLabel(it)))
@@ -72,15 +72,19 @@ private fun title(change: RefusedChange): String {
         "PURCHASE_SHOPPING_ITEM" -> stringResource(R.string.refused_purchase, name)
         "RESTOCK_DEPLETED_ITEM" -> stringResource(R.string.refused_restock, name)
         "CREATE_CHORE" -> stringResource(R.string.refused_chore, name)
+        "COMPLETE_CHORE" -> stringResource(R.string.refused_complete_chore, name)
+        "COMPLETE_TASK" -> stringResource(R.string.refused_complete_task, name)
         else -> name
     }
 }
 
 @Composable
-private fun reason(change: RefusedChange): String = when (change.status) {
-    REFUSED_UNREADABLE -> stringResource(R.string.refused_reason_unreadable)
-    403 -> stringResource(R.string.refused_reason_no_access)
-    404 -> stringResource(
+private fun reason(change: RefusedChange): String = when {
+    change.status == REFUSED_UNREADABLE -> stringResource(R.string.refused_reason_unreadable)
+    change.status == 403 -> stringResource(R.string.refused_reason_no_access)
+    change.status == 409 && change.type == "COMPLETE_CHORE" ->
+        stringResource(R.string.refused_reason_not_due)
+    change.status == 404 -> stringResource(
         if (change.type == "CREATE_CHORE") R.string.refused_reason_collection_deleted
         else R.string.refused_reason_deleted
     )

@@ -235,6 +235,14 @@ Every Android screen that shows server data reads it the same way:
    edit its own list. Both kinds of write go through `SavedCopy`.
 5. The view model collects `ServerStatus.backOnline` and refreshes.
 
+Short lists that are only read as a whole are kept as the server sent them, in
+`SavedReplies`. `observeOrNull` gives null until the first copy, so that a screen
+can tell "nothing saved" from "nothing there".
+
+A change that waits to be sent is shown as made. The repository combines the saved
+copy with `MutationQueue.waiting` for that (see `withCompletions`). It does not
+write a guess to the saved copy, so a refused change undoes itself.
+
 Never show a spinner instead of saved data, and never close a dialog before the
 server has accepted what was typed in it. Its button is disabled while it sends.
 

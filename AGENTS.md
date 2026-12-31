@@ -324,6 +324,16 @@ back, and show an error page. Use `+page.ts`.
 Wrap stored dates in `as_utc()` (`models/base.py`) before comparing them with
 `datetime.now(UTC)`, or the request fails with a `TypeError`.
 
+### Do not use `nullslast()` in queries
+
+MySQL and MariaDB answer `NULLS LAST` with a syntax error, and the tests only run
+on SQLite. Use `order_by(*nulls_last(column))` from `models/base.py`.
+
+### Completing a chore or task is a conditional UPDATE
+
+`complete_chore` and `complete_task` write only if nobody completed it since it was
+read. Setting the fields on the loaded object instead lets two requests both count.
+
 ### Retro pages need their own access check
 
 The retro HTTP and telnet servers read the database directly, so nothing in
@@ -365,12 +375,13 @@ signs out and keeps its queued changes.
 `MutationDrainer` deletes a queued change only when the server has it. A 4xx with
 a JSON `detail` is Tangible's own refusal: the row gets a `refused_status` and
 `RefusedChangesDialog` shows it until the user closes it. Never delete a refused
-change silently. The one exception is 409 on a purchase, which means it is
-already purchased. Server errors, timeouts, 401 and a reverse proxy's error page
+change silently. The one exception is 409 on a purchase or on completing a task, which
+means it was already done. For a chore it can also mean that it is not due, so
+that one is shown. Server errors, timeouts, 401 and a reverse proxy's error page
 all keep the change waiting.
 
-Add new offline changes through `MutationQueue.add()`, reuse the failed attempt's
-`Idempotency-Key`, and make sure the endpoint handles a repeat of that key. Put
+Add new offline changes through `MutationQueue.sendOrQueue()`, pass on the
+`Idempotency-Key` it gives, and make sure the endpoint handles a repeat of that key. Put
 a `name` in the payload and add the type to `RefusedChangesDialog.kt`.
 
 `DatabaseModule` uses `fallbackToDestructiveMigration()`, so raising the Room
@@ -392,6 +403,10 @@ next, or puts a restocked item back on the list to be restocked twice.
 Send changes that may wait with `MutationQueue.sendOrQueue()`. `ServerStatus` turns
 a reverse proxy's 502 to 504 into an `IOException`, and tells it from Tangible's own
 error by the body, which always starts with `{"detail":`.
+
+Completions of one chore must reach the server in order, because it refuses one that
+is older than the last. `sendOrQueue` queues a second one behind a waiting first,
+and `MutationDrainer` holds back the later ones when one has to be tried again.
 
 Forms send only the fields that differ from what they opened with (`putChanged`,
 `fieldsBody`). A form can be opened from an old saved copy.
@@ -682,7 +697,8 @@ the affected file column is preserved.**
 | Android pull-to-refresh | `android/.../ui/screen/{collections/CollectionsTabsScreen,grocery/ShoppingListScreen}.kt` | `PullToRefreshBox`, `refresh()`, `refreshing` |
 | Android barcode scanner | `android/.../ui/screen/scan/ScannerScreen.kt` | CameraX + ML Kit `BarcodeScanning` |
 | Android saved data (offline reads, search) | `android/.../data/local/{TangibleDatabase,Mappers,SavedReplies}.kt`, `di/DatabaseModule.kt`, `data/repo/{Repositories,ServerData,SavedCopy,ItemSearch}.kt`, `data/remote/ServerStatus.kt`, `ui/Offline.kt` | `observe()`, `refresh()`, `replaceIn`, `clearServerData`, `ServerStatus.offline`, `OfflineBanner`, `searchSaved`, Coil `respectCacheHeaders(false)` |
-| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waitingEntryIds` hides sent-later entries; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005) |
+| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waiting` shows sent-later changes as made; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005), `chore_completions.idempotency_key` (0006), `completed_at` on completing a chore or task |
+| Android chores, tasks, scoreboard, alerts | `android/.../data/repo/TaskRepositories.kt`, `ui/screen/{maintenance/MaintenanceScreen,chores/ChoresScreen,alerts/AlertsScreen}.kt`, chores icon in `ui/screen/collections/CollectionsTabsScreen.kt` | `withCompletions`, `canComplete`, `within`, `choreChanged`, `taskClosed`, `onNavigateToChores` |
 | Android sync worker (every 15 min, after signing in, after sending queued changes) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `runNow`, `UNIQUE_NAME`, `KEEP` policy, `ServerData.refresh` |
 | Docker image (multi-arch, non-root) | `Dockerfile`, `docker/entrypoint.sh` | `PUID/PGID/UMASK`, `tini`, `gosu`, `TANGIBLE_ALEMBIC_DIR` |
 | Retro interfaces (HTTP, telnet, gopher; off by default) | `server/src/tangible/retro/`, `server/tests/test_retro.py` | `can_view`, `can_edit`, `is_banned`, `record_attempt`, `TelnetSession`, `workflows/` |

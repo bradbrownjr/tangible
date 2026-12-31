@@ -21,13 +21,23 @@ class ServerData @Inject constructor(
     private val items: ItemRepository,
     private val locations: LocationRepository,
     private val shopping: ShoppingRepository,
+    private val chores: ChoreRepository,
+    private val tasks: TaskRepository,
+    private val alerts: AlertRepository,
 ) {
     /** Copies it all again, or as much as the server gives. Throws if that is not everything. */
     suspend fun refresh() {
         val ids = collections.refresh().map { it.id }
         refreshEach(
-            listOf<suspend () -> Unit>({ categories.refresh() }, { items.refreshAll(ids) }, { shopping.refresh() }) +
-                ids.map { id -> { locations.refresh(id) } },
+            listOf<suspend () -> Unit>(
+                { categories.refresh() },
+                { items.refreshAll(ids) },
+                { shopping.refresh() },
+                { chores.refresh(null) },
+                { tasks.refresh() },
+                { tasks.refreshScoreboard() },
+                { alerts.refresh() },
+            ) + ids.flatMap { id -> listOf<suspend () -> Unit>({ locations.refresh(id) }, { chores.refresh(id) }) },
         )
     }
 

@@ -242,6 +242,7 @@
     <!-- Alert kind labels -->
     <string name="alert_maintenance">メンテナンス</string>
     <string name="alert_chore">作業</string>
+    <string name="alert_task">タスク</string>
     <string name="alert_use_by">使用期限</string>
     <string name="alert_expires">有効期限</string>
     <string name="alert_package">パッケージ</string>
@@ -323,13 +324,18 @@
     <string name="refused_purchase">購入済みにする: %s</string>
     <string name="refused_restock">補充: %s</string>
     <string name="refused_chore">家事を追加: %s</string>
+    <string name="refused_complete_chore">家事を完了: %s</string>
+    <string name="refused_complete_task">タスクを完了: %s</string>
     <string name="refused_reason_no_access">このアカウントにはこのコレクションを変更する権限がありません。</string>
     <string name="refused_reason_deleted">項目は削除されています。</string>
+    <string name="refused_reason_not_due">先に他の人が完了したか、期限が変更されました。</string>
     <string name="refused_reason_collection_deleted">コレクションは削除されています。</string>
     <string name="refused_reason_unreadable">保存された変更を読み取れませんでした。</string>
     <string name="refused_reason_other">サーバーからのメッセージ: %s</string>
     <string name="offline_banner">サーバーに接続できません。このスマートフォンに保存されている内容を表示しています。</string>
     <string name="offline_banner_shopping">サーバーに接続できません。保存されているリストを表示しています。チェックした項目は後で送信されます。</string>
+    <string name="offline_banner_tasks">サーバーに接続できません。このスマートフォンに保存されている内容を表示しています。完了した家事とタスクは後で送信されます。</string>
+    <string name="chore_added_later">サーバーに接続できません。「%s」は接続できるようになったら追加されます。</string>
     <string name="offline_nothing_saved">サーバーに接続できません。このスマートフォンには、ここに表示できる保存データがありません。</string>
     <string name="offline_not_saved">サーバーに接続できないため、保存されませんでした。接続できるときにもう一度お試しください。</string>
 </resources>

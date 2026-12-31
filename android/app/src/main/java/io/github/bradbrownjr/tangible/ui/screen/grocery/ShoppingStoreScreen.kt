@@ -28,7 +28,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,8 +41,8 @@ import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
 import io.github.bradbrownjr.tangible.ui.OfflineBanner
 import io.github.bradbrownjr.tangible.ui.UiError
 import io.github.bradbrownjr.tangible.ui.backOnline
-import io.github.bradbrownjr.tangible.ui.changeText
-import io.github.bradbrownjr.tangible.ui.toUiError
+import io.github.bradbrownjr.tangible.ui.failureOf
+import io.github.bradbrownjr.tangible.ui.rememberErrorSnackbar
 import io.github.bradbrownjr.tangible.R
 import javax.inject.Inject
 
@@ -93,29 +92,6 @@ class ShoppingStoreListViewModel @Inject constructor(
     }
 
     fun clearError() = _state.update { it.copy(error = null) }
-}
-
-private suspend fun failureOf(send: suspend () -> Unit): UiError? = try {
-    send()
-    null
-} catch (e: CancellationException) {
-    throw e
-} catch (t: Throwable) {
-    t.toUiError()
-}
-
-/** Shows why a change failed, then forgets it. */
-@Composable
-private fun rememberErrorSnackbar(error: UiError?, onShown: () -> Unit): SnackbarHostState {
-    val hostState = remember { SnackbarHostState() }
-    val text = error?.changeText()
-    LaunchedEffect(text) {
-        if (text != null) {
-            hostState.showSnackbar(text)
-            onShown()
-        }
-    }
-    return hostState
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

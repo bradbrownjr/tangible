@@ -5,6 +5,9 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import io.github.bradbrownjr.tangible.data.auth.Account
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.local.SavedReplies
+import io.github.bradbrownjr.tangible.data.local.SavedReplyDao
+import io.github.bradbrownjr.tangible.data.local.SavedReplyEntity
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemEntity
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
@@ -48,7 +51,16 @@ private class FakeFeed(vararg ids: String) : ShoppingFeedItemDao {
     override suspend fun clear() = ids.clear()
 }
 
+private class FakeReplies : SavedReplyDao {
+    val rows = mutableMapOf<String, String>()
+    override fun observe(key: String): Flow<String?> = flowOf(rows[key])
+    override suspend fun upsert(row: SavedReplyEntity) { rows[row.key] = row.json }
+    override suspend fun clear() = rows.clear()
+}
+
 class MutationDrainerTest {
+    private val replies = FakeReplies()
+
     private val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
     private val server = MockWebServer()
 
@@ -78,7 +90,10 @@ class MutationDrainerTest {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(TangibleApi::class.java)
-        return runBlocking { MutationDrainer(api, dao, feed, SavedCopy(), moshi).drain(account?.let { Account(it, userId) }) }
+        return runBlocking {
+            MutationDrainer(api, dao, feed, SavedReplies(replies, moshi), SavedCopy(), moshi)
+                .drain(account?.let { Account(it, userId) })
+        }
     }
 
     @Test fun `sent change leaves the queue with its key and original date`() {
@@ -250,7 +265,85 @@ class MutationDrainerTest {
         val restock = PendingMutationEntity("c", "RESTOCK_DEPLETED_ITEM", """{"item_id":"milk","account":"brad"}""")
         val chore = PendingMutationEntity("d", "CREATE_CHORE", """{"name":"Dust","account":"brad"}""")
         val rows = listOf(purchase("a"), purchase("b", account = "amy"), restock, chore)
-        assertEquals(setOf("entry-a", "item:milk"), waitingEntryIds(rows, Account("brad", null), moshi))
-        assertEquals(setOf("entry-b"), waitingEntryIds(rows, Account("Amy", null), moshi))
+        assertEquals(setOf("entry-a", "item:milk"), waitingChanges(rows, Account("brad", null), moshi).shoppingEntryIds())
+        assertEquals(setOf("entry-b"), waitingChanges(rows, Account("Amy", null), moshi).shoppingEntryIds())
+    }
+
+    private fun completion(id: String, type: String, payload: String) =
+        PendingMutationEntity(id, type, payload, createdAt = 1_767_000_000_000)
+
+    private fun chore(id: String, lastDone: String? = null, interval: Int? = 7) =
+        """{"id":"$id","name":"Chore $id","collection_id":"c1","created_at":"x","updated_at":"x"""" +
+            (interval?.let { ""","interval_days":$it""" } ?: "") +
+            (lastDone?.let { ""","last_completed_at":"$it"}""" } ?: "}")
+
+    @Test fun `completed chore is sent with its time and updates the saved lists`() {
+        replies.rows["chores:c1"] = "[${chore("1")},${chore("2")},${chore("3", interval = null)}]"
+        replies.rows["alerts"] = """[{"id":"chore-1","kind":"chore_due","severity":"critical","title":"a"},
+            {"id":"chore-2","kind":"chore_due","severity":"critical","title":"b"}]"""
+        val dao = FakeDao(
+            completion("a", "COMPLETE_CHORE", """{"chore_id":"1","name":"Chore 1","notes":"wiped"}"""),
+            completion("b", "COMPLETE_CHORE", """{"chore_id":"3","name":"Chore 3"}"""),
+        )
+        reply(200, chore("1", lastDone = "2025-12-29T09:20:00Z").replace("}", ""","next_due_at":"2026-01-05T09:20:00Z"}"""))
+        reply(200, chore("3", lastDone = "2025-12-29T09:20:00Z", interval = null))
+        assertTrue(drain(dao))
+        assertTrue(dao.rows.isEmpty())
+        val request = server.takeRequest()
+        assertEquals("/api/chores/1/complete", request.path)
+        assertEquals("a", request.getHeader("Idempotency-Key"))
+        assertEquals("""{"completed_at":"2025-12-29T09:20:00Z","notes":"wiped"}""", request.body.readUtf8())
+        // The one-time chore is done for good, the other one stays with its new date.
+        val saved = replies.rows.getValue("chores:c1")
+        assertTrue(saved, "\"last_completed_at\":\"2025-12-29T09:20:00Z\"" in saved && "Chore 2" in saved)
+        assertFalse(saved, "Chore 3" in saved)
+        val alerts = replies.rows.getValue("alerts")
+        assertTrue(alerts, "2026-01-05T09:20:00Z" in alerts.substringBefore("chore-2") && "chore-2" in alerts)
+    }
+
+    @Test fun `later completions of a chore wait for the first one`() {
+        val dao = FakeDao(
+            completion("a", "COMPLETE_CHORE", """{"chore_id":"1"}"""),
+            completion("b", "COMPLETE_CHORE", """{"chore_id":"1"}"""),
+            completion("c", "COMPLETE_CHORE", """{"chore_id":"2"}"""),
+        )
+        reply(500)
+        reply(200, chore("2"))
+        assertFalse(drain(dao))
+        assertEquals(listOf("a", "b"), dao.rows.map { it.id })
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `a new chore goes on the saved list`() {
+        replies.rows["chores:c1"] = "[${chore("1")}]"
+        reply(201, chore("2"))
+        assertTrue(drain(FakeDao(completion("a", "CREATE_CHORE", """{"collection_id":"c1","name":"Chore 2"}"""))))
+        assertTrue("Chore 2" in replies.rows.getValue("chores:c1"))
+    }
+
+    @Test fun `chore that is no longer due is a refusal, a completed task is not`() {
+        replies.rows["tasks"] =
+            """[{"id":"t","collection_id":"c1","title":"Tap","created_at":"x","updated_at":"x"}]"""
+        val dao = FakeDao(
+            completion("a", "COMPLETE_CHORE", """{"chore_id":"1","name":"Dust"}"""),
+            completion("b", "COMPLETE_TASK", """{"task_id":"t","name":"Tap"}"""),
+        )
+        reply(409, """{"detail":"Not due until 2026-01-07"}""")
+        reply(409, """{"detail":"Task already completed"}""")
+        assertTrue(drain(dao))
+        assertEquals(listOf("a"), dao.rows.map { it.id })
+        assertEquals(409, dao.rows.single().refusedStatus)
+        assertEquals("[]", replies.rows["tasks"])
+        server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("/api/tasks/t/complete", request.path)
+        assertEquals("""{"completed_at":"2025-12-29T09:20:00Z"}""", request.body.readUtf8())
+    }
+
+    @Test fun `a list that was never saved is not made up`() {
+        val dao = FakeDao(completion("b", "COMPLETE_TASK", """{"task_id":"t","name":"Tap"}"""))
+        reply(200)
+        assertTrue(drain(dao))
+        assertTrue(replies.rows.isEmpty())
     }
 }

@@ -574,7 +574,7 @@ class ShoppingRepository @Inject constructor(
 private const val PAGE_SIZE = 500 // the most the server gives at once
 
 /** The change itself worked, so a failure to read the result back is not reported. */
-private suspend fun refreshAfterChange(refresh: suspend () -> Unit) {
+internal suspend fun refreshAfterChange(refresh: suspend () -> Unit) {
     try {
         refresh()
     } catch (_: IOException) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -543,7 +544,13 @@ fun CollectionsTabsScreen(
                     },
                     actions = {
                         currentColl?.let { coll ->
-                            // The server lets only the owner do either.
+                            IconButton(onClick = { onNavigateToChores(coll.id, coll.name) }) {
+                                Icon(
+                                    Icons.Default.AssignmentTurnedIn,
+                                    contentDescription = stringResource(R.string.chores),
+                                )
+                            }
+                            // The server lets only the owner do either of these.
                             if (coll.my_role == "owner") {
                                 IconButton(onClick = { vm.startEditCollection(coll) }) {
                                     Icon(

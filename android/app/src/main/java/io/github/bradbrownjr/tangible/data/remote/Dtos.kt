@@ -331,11 +331,10 @@ data class CreateTaskBody(
     val due_at: String? = null,
 )
 
+/** Servers before 0.27.0 ignore [completed_at]. Null means now. */
 @JsonClass(generateAdapter = true)
-data class TaskUpdateDto(
-    val title: String? = null,
-    val notes: String? = null,
-    val due_at: String? = null,
+data class TaskCompleteDto(
+    val completed_at: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -537,15 +536,10 @@ data class ChoreCreateDto(
     val next_due_at: String? = null,
 )
 
-@JsonClass(generateAdapter = true)
-data class ChoreUpdateDto(
-    val name: String? = null,
-    val notes: String? = null,
-    val interval_days: Int? = null,
-)
-
+/** Servers before 0.27.0 ignore [completed_at]. Null means now. */
 @JsonClass(generateAdapter = true)
 data class ChoreCompletePayloadDto(
+    val completed_at: String? = null,
     val notes: String? = null,
     val cost: Double? = null,
     val currency: String? = null,

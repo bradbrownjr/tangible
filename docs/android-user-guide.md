@@ -145,9 +145,19 @@ candidate lookup flow.
 
 ---
 
-## Maintenance
+## Chores and tasks
 
-Access **Maintenance** from the hamburger menu on the Collections screen. It shows all upcoming and overdue alerts across every collection:
+- The **Tasks** tab has your own chores, the one-off tasks of all your
+  collections, and the scoreboard.
+- A collection's chores are behind the **chores icon** at the top of the
+  collection.
+- A chore can be completed once it is due. Until then its button is grey.
+
+---
+
+## Alerts
+
+The **Alerts** tab shows all upcoming and overdue alerts across every collection:
 
 - **Time window chips** (7d / 14d / 30d / 60d / 90d) — narrow or widen the look-ahead window.
 - **Kind filter chips** — tap any alert kind (Maintenance, Chore, Low stock, etc.) to show only that category.
@@ -228,30 +238,35 @@ tells you that you are looking at the saved copy.
 
 | Works from the saved copy | Needs a connection |
 |---|---|
-| Collections and their items | Tasks, chores and alerts |
-| Item details, locations and manuals | Archived items you have not opened |
-| Photos you have opened before | Photos you have not opened yet |
-| Shopping lists, stores and aisles | Barcode lookup |
+| Collections and their items | Archived items you have not opened |
+| Item details, locations and manuals | Photos you have not opened yet |
+| Photos you have opened before | Barcode lookup |
+| Shopping lists, stores and aisles | |
+| Chores, tasks, the scoreboard and alerts | |
 | Search on the Home tab, except for tags and the text of attached files | |
 
 The copy is updated when you open or pull down a screen, right after you sign in,
 and every 15 minutes in the background while the phone is online. It is deleted
 when you sign out.
 
-Three kinds of change are saved on the phone when the server can't be reached:
+These changes are saved on the phone when the server can't be reached:
 
 - marking a shopping list entry purchased
 - restocking a depleted item from the shopping list
+- completing a chore or a task
 - adding a chore
 
-An entry you mark purchased disappears from the list right away. The app sends
+What you complete or mark purchased is shown that way at once. A chore counts from
+the time you completed it, not from when the server heard of it. A chore you add is
+not on the list until the server has it. The app sends
 the change when the connection returns and keeps trying if the server is down. If you are signed out first, they wait until the same account signs in
 again.
 
 If Tangible refuses a saved change, for example because the entry was deleted,
 the app shows a message with the change and the reason. For a chore it also shows
 the notes and dates you entered, and you can copy the text. The message stays
-until you tap **Close**.
+until you tap **Close**. You also get it if somebody else completed the chore
+before your phone was back online.
 
 Everything else, such as adding or editing items, needs a live connection. If the
 server can't be reached, the app says that nothing was saved and keeps what you

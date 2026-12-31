@@ -221,13 +221,13 @@ interface TangibleApi {
     ): StandaloneTaskDto
 
     @POST("tasks/{id}/complete")
-    suspend fun completeTask(@Path("id") id: String)
+    suspend fun completeTask(@Path("id") id: String, @Body body: TaskCompleteDto)
 
     @DELETE("tasks/{id}")
     suspend fun deleteTask(@Path("id") id: String)
 
     @PATCH("tasks/{id}")
-    suspend fun updateTask(@Path("id") id: String, @Body body: TaskUpdateDto): StandaloneTaskDto
+    suspend fun patchTask(@Path("id") id: String, @Body fields: RequestBody): StandaloneTaskDto
 
     // --- Metadata ---
     @POST("metadata/scrape")
@@ -294,13 +294,14 @@ interface TangibleApi {
     suspend fun completeChore(
         @Path("choreId") choreId: String,
         @Body body: ChoreCompletePayloadDto,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): ChoreDto
 
     @DELETE("chores/{choreId}")
     suspend fun deleteChore(@Path("choreId") choreId: String)
 
     @PATCH("chores/{choreId}")
-    suspend fun updateChore(@Path("choreId") choreId: String, @Body body: ChoreUpdateDto): ChoreDto
+    suspend fun patchChore(@Path("choreId") choreId: String, @Body fields: RequestBody): ChoreDto
 
     @GET("tasks/scoreboard")
     suspend fun getScoreboard(): List<ScoreboardEntryDto>

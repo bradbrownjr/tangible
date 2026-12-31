@@ -48,3 +48,11 @@ fun daysUntil(
 
 /** Whether a server date has passed. */
 fun isPast(iso: String): Boolean = parseServerDate(iso)?.let { it <= Instant.now() } ?: false
+
+/** Whether [text] can be sent as a day: `2026-12-30`, or nothing. */
+fun isDayOrEmpty(text: String): Boolean = text.isBlank() || try {
+    LocalDate.parse(text.trim())
+    true
+} catch (_: DateTimeParseException) {
+    false
+}

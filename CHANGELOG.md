@@ -4,6 +4,39 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-31
+
+### Added
+- Android: chores, tasks, the scoreboard and alerts now open when your server can't
+  be reached.
+- Android: you can complete a chore or a task without a connection. It is sent when
+  the server can be reached again, and counts from the time you did it. Update the
+  server too: an older one counts from when it hears of it. If somebody else
+  completed the chore in the meantime, the app tells you.
+- API: completing a chore or a task accepts `completed_at`, and completing a chore
+  accepts an `Idempotency-Key`.
+
+### Changed
+- Android: adding or editing a chore or a task keeps the form open until it is
+  saved. If that fails, the app says so and keeps what you typed.
+- Android: a chore in a collection can be completed only once it is due, as on the
+  Tasks tab. Before, the server refused it with an unclear error.
+
+### Fixed
+- Android: a collection's chores could not be opened since 0.25.63. They are back,
+  behind the chores icon at the top of the collection.
+- Android: clearing the notes or the repeat interval of a chore, or the notes or due
+  date of a task, now saves. Before, the old value came back.
+- Android: when alerts could not be loaded, the Alerts tab said there were none.
+- Android: a chore that became due while the app was open or in the background could
+  not be completed until the list was loaded again.
+- A chore you had completed before, and then set to not repeat, kept an alert that
+  could not be cleared.
+- Chores and tasks could not be listed when the server uses MySQL or MariaDB.
+- Two people completing the same chore at the same moment both got credit for it.
+- Android: a change was lost if you left the screen while the app was still trying
+  to send it. It is now sent later.
+
 ## [0.26.0] — 2026-12-31
 
 ### Added
