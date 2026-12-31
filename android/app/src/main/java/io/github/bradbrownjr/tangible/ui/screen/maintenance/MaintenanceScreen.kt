@@ -85,12 +85,11 @@ import io.github.bradbrownjr.tangible.data.remote.TaskUpdateDto
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.sync.MutationQueue
 import io.github.bradbrownjr.tangible.data.sync.PendingPayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
 
 enum class TaskTab { CHORES, MY_TASKS, SCOREBOARD }
@@ -259,31 +258,32 @@ class MaintenanceViewModel @Inject constructor(
 
     fun createChore(collectionId: String?, name: String, notes: String?, intervalDays: Int?) {
         viewModelScope.launch {
-            val key = UUID.randomUUID().toString()
+            val dto = ChoreCreateDto(name, notes, intervalDays)
+            val payload = PendingPayload(
+                collection_id = collectionId?.takeIf { it.isNotBlank() },
+                name = name,
+                notes = notes?.takeIf { it.isNotBlank() },
+                interval_days = intervalDays,
+            )
             try {
-                val dto = ChoreCreateDto(name, notes, intervalDays)
-                if (collectionId.isNullOrBlank()) {
-                    api.createStandaloneChore(dto, key)
-                } else {
-                    api.createChore(collectionId, dto, key)
+                val sent = mutations.sendOrQueue("CREATE_CHORE", payload) { key ->
+                    if (collectionId.isNullOrBlank()) {
+                        api.createStandaloneChore(dto, key)
+                    } else {
+                        api.createChore(collectionId, dto, key)
+                    }
+                }
+                if (sent == null) {
+                    _state.value = _state.value.copy(choresError = "No connection — chore will sync when online")
+                    return@launch
                 }
                 _state.value = _state.value.copy(choresError = null)
                 if (collectionId.isNullOrBlank()) {
                     _state.value = _state.value.copy(choresLoaded = false)
                     loadChores()
                 }
-            } catch (e: IOException) {
-                mutations.add(
-                    key,
-                    "CREATE_CHORE",
-                    PendingPayload(
-                        collection_id = collectionId?.takeIf { it.isNotBlank() },
-                        name = name,
-                        notes = notes?.takeIf { it.isNotBlank() },
-                        interval_days = intervalDays,
-                    ),
-                )
-                _state.value = _state.value.copy(choresError = "No connection — chore will sync when online")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 _state.value = _state.value.copy(choresError = e.message ?: "Error creating chore")
             }

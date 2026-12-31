@@ -378,7 +378,10 @@
     <string name="priority_low">Low</string>
     <string name="priority_medium">Medium</string>
     <string name="priority_high">High</string>
-    <string name="offline_banner" tools:ignore="MissingTranslation">Offline — changes will sync when you reconnect</string>
+    <string name="offline_banner">Can\'t reach your server. Showing what was saved on this phone.</string>
+    <string name="offline_banner_shopping">Can\'t reach your server. Showing your saved list. Entries you check off will be sent later.</string>
+    <string name="offline_nothing_saved">Can\'t reach your server, and nothing is saved on this phone to show here.</string>
+    <string name="offline_not_saved">Can\'t reach your server, so this wasn\'t saved. Try again when you\'re connected.</string>
     <string name="brand" tools:ignore="MissingTranslation">Brand</string>
     <string name="copy" tools:ignore="MissingTranslation">Copy</string>
     <string name="cd_add_to_list" tools:ignore="MissingTranslation">Add to shopping list</string>

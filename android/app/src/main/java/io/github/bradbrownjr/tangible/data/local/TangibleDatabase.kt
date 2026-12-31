@@ -9,21 +9,22 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /**
  * Local cache backing the offline-first repository layer.
  *
- * Phase 5.5 scope: read-through cache only. Each `refresh()` from the network
- * upserts rows here; UI observes Flows so it shows stale data immediately
- * while the network call refreshes in the background. Mutations (create /
- * delete) still go straight to the server today; full pending-op queueing
- * with CRDT writes is deferred to Phase 5.6.
+ * Screens show what is in here by observing Flows. Each `refresh()` replaces rows
+ * with the server's current ones, so the screens update by themselves. Most
+ * changes go straight to the server; the few that can wait are kept in
+ * [PendingMutationEntity].
  */
 
 @Entity(tableName = "collections")
@@ -35,6 +36,8 @@ data class CollectionEntity(
     @ColumnInfo(name = "is_public") val isPublic: Boolean,
     @ColumnInfo(name = "owner_id") val ownerId: String,
     @ColumnInfo(name = "default_category_slug") val defaultCategorySlug: String?,
+    @ColumnInfo(name = "linked_list_type_slug") val linkedListTypeSlug: String?,
+    @ColumnInfo(name = "my_role") val myRole: String?,
     @ColumnInfo(name = "cached_at") val cachedAt: Long,
 )
 
@@ -55,6 +58,7 @@ data class ItemEntity(
     @ColumnInfo(name = "collection_id", index = true) val collectionId: String,
     @ColumnInfo(name = "category_id") val categoryId: String?,
     @ColumnInfo(name = "category_slug") val categorySlug: String?,
+    @ColumnInfo(name = "primary_photo_id") val primaryPhotoId: String?,
     val title: String,
     val subtitle: String?,
     val notes: String?,
@@ -62,6 +66,7 @@ data class ItemEntity(
     val quantity: Int,
     @ColumnInfo(name = "purchase_price") val purchasePrice: Double?,
     @ColumnInfo(name = "current_value") val currentValue: Double?,
+    @ColumnInfo(name = "rollup_current_value") val rollupCurrentValue: Double?,
     val currency: String?,
     @ColumnInfo(name = "location_id") val locationId: String?,
     /** JSON-encoded List<String> root-first path; null when unassigned. */
@@ -70,6 +75,8 @@ data class ItemEntity(
     val identifiersJson: String,
     val attrsJson: String,
     val depleted: Boolean,
+    val wanted: Boolean,
+    @ColumnInfo(name = "archived_at") val archivedAt: String?,
     @ColumnInfo(name = "purchased_at") val purchasedAt: String?,
     @ColumnInfo(name = "use_by_date") val useByDate: String?,
     @ColumnInfo(name = "date_frozen") val dateFrozen: String?,
@@ -95,20 +102,33 @@ interface CollectionDao {
     @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<CollectionEntity>>
 
-    @Query("SELECT * FROM collections WHERE id = :id LIMIT 1")
-    fun observe(id: String): Flow<CollectionEntity?>
-
-    @Query("SELECT * FROM collections WHERE id = :id LIMIT 1")
-    suspend fun get(id: String): CollectionEntity?
-
     @Upsert
     suspend fun upsertAll(rows: List<CollectionEntity>)
 
-    @Query("DELETE FROM collections WHERE id NOT IN (:keep)")
-    suspend fun deleteMissing(keep: List<String>)
+    /** Also forgets what was saved for collections that are gone or no longer shared. */
+    @Transaction
+    suspend fun replaceAll(rows: List<CollectionEntity>) {
+        clear()
+        upsertAll(rows)
+        deleteOrphanedItems()
+        deleteOrphanedLocations()
+    }
+
+    @Transaction
+    suspend fun delete(id: String) {
+        deleteRow(id)
+        deleteOrphanedItems()
+        deleteOrphanedLocations()
+    }
 
     @Query("DELETE FROM collections WHERE id = :id")
-    suspend fun deleteById(id: String)
+    suspend fun deleteRow(id: String)
+
+    @Query("DELETE FROM items WHERE collection_id NOT IN (SELECT id FROM collections)")
+    suspend fun deleteOrphanedItems()
+
+    @Query("DELETE FROM locations WHERE collection_id NOT IN (SELECT id FROM collections)")
+    suspend fun deleteOrphanedLocations()
 
     @Query("DELETE FROM collections")
     suspend fun clear()
@@ -119,11 +139,14 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY position ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM categories ORDER BY position ASC")
-    suspend fun getAll(): List<CategoryEntity>
-
     @Upsert
     suspend fun upsertAll(rows: List<CategoryEntity>)
+
+    @Transaction
+    suspend fun replaceAll(rows: List<CategoryEntity>) {
+        clear()
+        upsertAll(rows)
+    }
 
     @Query("DELETE FROM categories")
     suspend fun clear()
@@ -131,17 +154,30 @@ interface CategoryDao {
 
 @Dao
 interface ItemDao {
-    @Query("SELECT * FROM items WHERE collection_id = :collectionId ORDER BY title COLLATE NOCASE ASC")
-    fun observeForCollection(collectionId: String): Flow<List<ItemEntity>>
+    @Query("SELECT * FROM items WHERE archived_at IS NULL ORDER BY title COLLATE NOCASE ASC, id")
+    fun observeActive(): Flow<List<ItemEntity>>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    fun observe(id: String): Flow<ItemEntity?>
+
+    @Query("SELECT * FROM items ORDER BY title COLLATE NOCASE ASC, id")
+    suspend fun getAll(): List<ItemEntity>
 
     @Upsert
     suspend fun upsertAll(rows: List<ItemEntity>)
 
+    @Transaction
+    suspend fun replaceIn(collectionId: String, rows: List<ItemEntity>) {
+        deleteIn(collectionId)
+        upsertAll(rows)
+    }
+
+    /** Not the archived ones: the server leaves those out of a collection's list. */
+    @Query("DELETE FROM items WHERE collection_id = :collectionId AND archived_at IS NULL")
+    suspend fun deleteIn(collectionId: String)
+
     @Query("DELETE FROM items WHERE id = :id")
     suspend fun delete(id: String)
-
-    @Query("DELETE FROM items WHERE collection_id = :collectionId AND id NOT IN (:keep)")
-    suspend fun deleteMissingIn(collectionId: String, keep: List<String>)
 
     @Query("DELETE FROM items")
     suspend fun clear()
@@ -152,17 +188,17 @@ interface LocationDao {
     @Query("SELECT * FROM locations WHERE collection_id = :collectionId ORDER BY name COLLATE NOCASE ASC")
     fun observeForCollection(collectionId: String): Flow<List<LocationEntity>>
 
-    @Query("SELECT * FROM locations WHERE collection_id = :collectionId ORDER BY name COLLATE NOCASE ASC")
-    suspend fun listForCollection(collectionId: String): List<LocationEntity>
-
     @Upsert
     suspend fun upsertAll(rows: List<LocationEntity>)
 
-    @Query("DELETE FROM locations WHERE collection_id = :collectionId AND id NOT IN (:keep)")
-    suspend fun deleteMissingIn(collectionId: String, keep: List<String>)
+    @Transaction
+    suspend fun replaceIn(collectionId: String, rows: List<LocationEntity>) {
+        deleteIn(collectionId)
+        upsertAll(rows)
+    }
 
-    @Query("DELETE FROM locations WHERE id = :id")
-    suspend fun delete(id: String)
+    @Query("DELETE FROM locations WHERE collection_id = :collectionId")
+    suspend fun deleteIn(collectionId: String)
 
     @Query("DELETE FROM locations")
     suspend fun clear()
@@ -173,10 +209,13 @@ class Converters {
     @TypeConverter fun toBoolean(v: Int): Boolean = v != 0
 }
 
-@Entity(tableName = "shopping_feed_cache")
+/** An out-of-stock item is on every list, so the id alone is not unique. */
+@Entity(tableName = "shopping_feed_cache", primaryKeys = ["list_type", "id"])
 data class ShoppingFeedItemEntity(
-    @PrimaryKey val id: String,
-    @ColumnInfo(name = "list_type", index = true) val listType: String,
+    val id: String,
+    @ColumnInfo(name = "list_type") val listType: String,
+    /** Place in the server's order. */
+    val position: Int,
     val name: String,
     val subtitle: String?,
     val quantity: Int,
@@ -188,8 +227,6 @@ data class ShoppingFeedItemEntity(
     @ColumnInfo(name = "source_kind") val sourceKind: String,
     @ColumnInfo(name = "source_item_id") val sourceItemId: String?,
     @ColumnInfo(name = "linked_item_id") val linkedItemId: String?,
-    @ColumnInfo(name = "wish_url") val wishUrl: String?,
-    @ColumnInfo(name = "wish_priority") val wishPriority: Int?,
     @ColumnInfo(name = "purchased_at") val purchasedAt: String?,
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "cached_at") val cachedAt: Long,
@@ -197,16 +234,45 @@ data class ShoppingFeedItemEntity(
 
 @Dao
 interface ShoppingFeedItemDao {
-    @Query("SELECT * FROM shopping_feed_cache WHERE list_type = :listType ORDER BY created_at DESC")
-    suspend fun getForType(listType: String): List<ShoppingFeedItemEntity>
+    @Query("SELECT * FROM shopping_feed_cache ORDER BY list_type, position")
+    fun observeAll(): Flow<List<ShoppingFeedItemEntity>>
 
     @Upsert
     suspend fun upsertAll(rows: List<ShoppingFeedItemEntity>)
 
-    @Query("DELETE FROM shopping_feed_cache WHERE list_type = :listType AND id NOT IN (:keep)")
-    suspend fun deleteMissingForType(listType: String, keep: List<String>)
+    @Transaction
+    suspend fun replaceIn(listType: String, rows: List<ShoppingFeedItemEntity>) {
+        deleteIn(listType)
+        upsertAll(rows)
+    }
+
+    @Query("DELETE FROM shopping_feed_cache WHERE list_type = :listType")
+    suspend fun deleteIn(listType: String)
+
+    /** Takes the entry off every list it is on. */
+    @Query("DELETE FROM shopping_feed_cache WHERE id = :id")
+    suspend fun delete(id: String)
 
     @Query("DELETE FROM shopping_feed_cache")
+    suspend fun clear()
+}
+
+/** A whole server reply, for short lists that are only ever read together. */
+@Entity(tableName = "saved_replies")
+data class SavedReplyEntity(
+    @PrimaryKey val key: String,
+    val json: String,
+)
+
+@Dao
+interface SavedReplyDao {
+    @Query("SELECT json FROM saved_replies WHERE `key` = :key")
+    fun observe(key: String): Flow<String?>
+
+    @Upsert
+    suspend fun upsert(row: SavedReplyEntity)
+
+    @Query("DELETE FROM saved_replies")
     suspend fun clear()
 }
 
@@ -236,6 +302,9 @@ interface PendingMutationDao {
     @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL ORDER BY created_at ASC")
     suspend fun getWaiting(): List<PendingMutationEntity>
 
+    @Query("SELECT * FROM pending_mutations WHERE refused_status IS NULL")
+    fun observeWaiting(): Flow<List<PendingMutationEntity>>
+
     @Query("SELECT * FROM pending_mutations WHERE refused_status IS NOT NULL ORDER BY created_at ASC")
     fun observeRefused(): Flow<List<PendingMutationEntity>>
 
@@ -259,9 +328,10 @@ interface PendingMutationDao {
         ItemEntity::class,
         LocationEntity::class,
         ShoppingFeedItemEntity::class,
+        SavedReplyEntity::class,
         PendingMutationEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -271,7 +341,18 @@ abstract class TangibleDatabase : RoomDatabase() {
     abstract fun items(): ItemDao
     abstract fun locations(): LocationDao
     abstract fun shoppingFeedItems(): ShoppingFeedItemDao
+    abstract fun savedReplies(): SavedReplyDao
     abstract fun pendingMutations(): PendingMutationDao
+
+    /** Forgets everything copied from the server. Changes waiting to be sent stay. */
+    suspend fun clearServerData() = withTransaction {
+        collections().clear()
+        categories().clear()
+        items().clear()
+        locations().clear()
+        shoppingFeedItems().clear()
+        savedReplies().clear()
+    }
 }
 
 /** Adds the refusal columns. Keeps the rows: they may be the only copy of a change. */
@@ -282,6 +363,48 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
-/** Convenience for upsert callers that supply OnConflictStrategy explicitly. */
-@Suppress("unused")
-internal val ON_CONFLICT_REPLACE: Int = OnConflictStrategy.REPLACE
+/**
+ * Adds columns to the copies of server data. The copies start again empty and
+ * fill up on the next refresh: older versions kept them when another account
+ * signed in, and saved only the first 100 items of a collection. Changes waiting
+ * to be sent are kept.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("collections", "items", "shopping_feed_cache").forEach { db.execSQL("DROP TABLE `$it`") }
+        listOf("categories", "locations").forEach { db.execSQL("DELETE FROM `$it`") }
+        db.execSQL(
+            """CREATE TABLE `collections` (
+                `id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `icon` TEXT,
+                `is_public` INTEGER NOT NULL, `owner_id` TEXT NOT NULL, `default_category_slug` TEXT,
+                `linked_list_type_slug` TEXT, `my_role` TEXT, `cached_at` INTEGER NOT NULL, PRIMARY KEY(`id`)
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE `items` (
+                `id` TEXT NOT NULL, `collection_id` TEXT NOT NULL, `category_id` TEXT, `category_slug` TEXT,
+                `primary_photo_id` TEXT, `title` TEXT NOT NULL, `subtitle` TEXT, `notes` TEXT, `condition` TEXT,
+                `quantity` INTEGER NOT NULL, `purchase_price` REAL, `current_value` REAL,
+                `rollup_current_value` REAL, `currency` TEXT, `location_id` TEXT, `location_path_json` TEXT,
+                `identifiersJson` TEXT NOT NULL, `attrsJson` TEXT NOT NULL, `depleted` INTEGER NOT NULL,
+                `wanted` INTEGER NOT NULL, `archived_at` TEXT, `purchased_at` TEXT, `use_by_date` TEXT,
+                `date_frozen` TEXT, `date_opened` TEXT, `cached_at` INTEGER NOT NULL, PRIMARY KEY(`id`)
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE `shopping_feed_cache` (
+                `id` TEXT NOT NULL, `list_type` TEXT NOT NULL, `position` INTEGER NOT NULL,
+                `name` TEXT NOT NULL, `subtitle` TEXT, `quantity` INTEGER NOT NULL, `unit` TEXT, `brand` TEXT,
+                `notes` TEXT, `category_slug` TEXT, `collection_id` TEXT, `source_kind` TEXT NOT NULL,
+                `source_item_id` TEXT, `linked_item_id` TEXT, `purchased_at` TEXT, `created_at` TEXT NOT NULL,
+                `cached_at` INTEGER NOT NULL, PRIMARY KEY(`list_type`, `id`)
+            )""",
+        )
+        db.execSQL(
+            """CREATE TABLE `saved_replies` (
+                `key` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`key`)
+            )""",
+        )
+        db.execSQL("CREATE INDEX `index_items_collection_id` ON `items` (`collection_id`)")
+    }
+}

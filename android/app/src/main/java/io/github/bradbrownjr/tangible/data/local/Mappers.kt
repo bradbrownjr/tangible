@@ -36,6 +36,8 @@ fun CollectionDto.toEntity(now: Long = System.currentTimeMillis()): CollectionEn
         isPublic = is_public,
         ownerId = owner_id,
         defaultCategorySlug = default_category_slug,
+        linkedListTypeSlug = linked_list_type_slug,
+        myRole = my_role,
         cachedAt = now,
     )
 
@@ -48,6 +50,8 @@ fun CollectionEntity.toDto(): CollectionDto =
         is_public = isPublic,
         owner_id = ownerId,
         default_category_slug = defaultCategorySlug,
+        linked_list_type_slug = linkedListTypeSlug,
+        my_role = myRole,
     )
 
 fun CategoryDto.toEntity(now: Long = System.currentTimeMillis()): CategoryEntity =
@@ -79,6 +83,7 @@ fun ItemDto.toEntity(moshi: Moshi, now: Long = System.currentTimeMillis()): Item
         collectionId = collection_id,
         categoryId = category_id,
         categorySlug = category_slug,
+        primaryPhotoId = primary_photo_id,
         title = title,
         subtitle = subtitle,
         notes = notes,
@@ -86,12 +91,15 @@ fun ItemDto.toEntity(moshi: Moshi, now: Long = System.currentTimeMillis()): Item
         quantity = quantity,
         purchasePrice = purchase_price,
         currentValue = current_value,
+        rollupCurrentValue = rollup_current_value,
         currency = currency,
         locationId = location_id,
         locationPathJson = location_path?.let { pathAdapter.toJson(it) },
         identifiersJson = adapter.toJson(identifiers),
         attrsJson = adapter.toJson(attrs),
         depleted = depleted,
+        wanted = wanted,
+        archivedAt = archived_at,
         purchasedAt = purchased_at,
         useByDate = use_by_date,
         dateFrozen = date_frozen,
@@ -108,6 +116,7 @@ fun ItemEntity.toDto(moshi: Moshi): ItemDto {
         collection_id = collectionId,
         category_id = categoryId,
         category_slug = categorySlug,
+        primary_photo_id = primaryPhotoId,
         title = title,
         subtitle = subtitle,
         notes = notes,
@@ -115,12 +124,15 @@ fun ItemEntity.toDto(moshi: Moshi): ItemDto {
         quantity = quantity,
         purchase_price = purchasePrice,
         current_value = currentValue,
+        rollup_current_value = rollupCurrentValue,
         currency = currency,
         location_id = locationId,
         location_path = locationPathJson?.let { pathAdapter.fromJson(it) },
         identifiers = adapter.fromJson(identifiersJson) ?: emptyMap(),
         attrs = adapter.fromJson(attrsJson) ?: emptyMap(),
         depleted = depleted,
+        wanted = wanted,
+        archived_at = archivedAt,
         purchased_at = purchasedAt,
         use_by_date = useByDate,
         date_frozen = dateFrozen,
@@ -170,10 +182,16 @@ fun List<LocationEntity>.toTreeDtos(): List<LocationDto> {
     return (byParent[null] ?: emptyList()).map(::build)
 }
 
-fun ShoppingFeedEntryDto.toEntity(now: Long = System.currentTimeMillis()): ShoppingFeedItemEntity =
+/** [listType] is the list it was asked for and [position] its place on that list. */
+fun ShoppingFeedEntryDto.toEntity(
+    listType: String,
+    position: Int,
+    now: Long = System.currentTimeMillis(),
+): ShoppingFeedItemEntity =
     ShoppingFeedItemEntity(
         id = id,
-        listType = list_type,
+        listType = listType,
+        position = position,
         name = name,
         subtitle = subtitle,
         quantity = quantity,
@@ -185,8 +203,6 @@ fun ShoppingFeedEntryDto.toEntity(now: Long = System.currentTimeMillis()): Shopp
         sourceKind = source.kind,
         sourceItemId = source.item_id,
         linkedItemId = linked_item_id,
-        wishUrl = null,
-        wishPriority = null,
         purchasedAt = purchased_at,
         createdAt = created_at,
         cachedAt = now,

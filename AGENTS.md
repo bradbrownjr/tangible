@@ -375,7 +375,33 @@ a `name` in the payload and add the type to `RefusedChangesDialog.kt`.
 
 `DatabaseModule` uses `fallbackToDestructiveMigration()`, so raising the Room
 version without a migration deletes everything still waiting in the queue. See
-`MIGRATION_9_10`.
+`MIGRATION_10_11`. Copy the `CREATE TABLE` text from the generated
+`TangibleDatabase_Impl.kt`: Room refuses a table that differs at all.
+
+### Android screens show saved data first
+
+Follow "Android: saved data first" in `docs/DESIGN.md`. A new copy of server data
+must also be emptied in `TangibleDatabase.clearServerData()`, or the next account
+on the phone sees it, and refreshed in `ServerData.refresh()`.
+
+Save server data only inside `SavedCopy.refresh()` and `SavedCopy.change()`. They
+drop answers for an account that has signed out and answers read before a change
+that was sent since. Without that, a late answer shows one account's data to the
+next, or puts a restocked item back on the list to be restocked twice.
+
+Send changes that may wait with `MutationQueue.sendOrQueue()`. `ServerStatus` turns
+a reverse proxy's 502 to 504 into an `IOException`, and tells it from Tangible's own
+error by the body, which always starts with `{"detail":`.
+
+Forms send only the fields that differ from what they opened with (`putChanged`,
+`fieldsBody`). A form can be opened from an old saved copy.
+
+`GET /items` returns 100 items unless asked for more, and never more than 500.
+`ItemRepository.refreshIn` reads page by page. A single request silently cuts off
+large collections.
+
+In the shopping feed, only `source.kind == "depleted_item"` means an out-of-stock
+item. Entries people add can have a `source.item_id` too.
 
 ### Loopback hosts must always be in `allowed_hosts`
 
@@ -652,12 +678,12 @@ the affected file column is preserved.**
 | Web settings + tokens | `web/src/routes/settings/+page.svelte` | `tokens`, `revoke`, theme toggle |
 | Web theme (light/dark/system) | `web/src/lib/theme.ts`, `lib/styles.css`, `app.html` | `initTheme`, `data-theme`, `meta[name=theme-color]`, pre-hydration script |
 | Android auth (URL + creds → token) | `android/.../ui/screen/login/LoginScreen.kt`, `data/auth/SessionStore.kt`, `data/repo/AuthRepository.kt` | `SessionStore.baseUrl`, `apiFor` |
-| Android collections / items list / add / delete | `android/.../ui/screen/{collections,collection}/...` | `CollectionListViewModel`, `CollectionDetailViewModel` |
-| Android pull-to-refresh | `android/.../ui/screen/collection/CollectionDetailScreen.kt` | `PullToRefreshBox`, `pullRefresh()`, `DetailUi.refreshing` |
+| Android collections / items list / add / edit / delete | `android/.../ui/screen/collections/CollectionsTabsScreen.kt`, `ui/screen/item/{ItemDetailScreen,ItemForm}.kt` | `CollectionsTabsViewModel`, `ItemDetailViewModel`, `changesSince`, `rebase` |
+| Android pull-to-refresh | `android/.../ui/screen/{collections/CollectionsTabsScreen,grocery/ShoppingListScreen}.kt` | `PullToRefreshBox`, `refresh()`, `refreshing` |
 | Android barcode scanner | `android/.../ui/screen/scan/ScannerScreen.kt` | CameraX + ML Kit `BarcodeScanning` |
-| Android Room cache (offline reads) | `android/.../data/local/{TangibleDatabase,Mappers}.kt`, `di/DatabaseModule.kt`, `data/repo/Repositories.kt` | `CollectionEntity`, `ItemEntity`, `observe()`, `deleteMissing` |
-| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v10), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), offline banner in `ShoppingListUi.isOnline`; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005) |
-| Android sync worker (15-min refresh) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `UNIQUE_NAME`, `KEEP` policy |
+| Android saved data (offline reads, search) | `android/.../data/local/{TangibleDatabase,Mappers,SavedReplies}.kt`, `di/DatabaseModule.kt`, `data/repo/{Repositories,ServerData,SavedCopy,ItemSearch}.kt`, `data/remote/ServerStatus.kt`, `ui/Offline.kt` | `observe()`, `refresh()`, `replaceIn`, `clearServerData`, `ServerStatus.offline`, `OfflineBanner`, `searchSaved`, Coil `respectCacheHeaders(false)` |
+| Android offline-first mutations | `android/.../data/local/TangibleDatabase.kt` (`PendingMutationEntity`, `PendingMutationDao`), `data/sync/{NetworkMonitor,MutationQueue,MutationDrainer,MutationDrainerWorker}.kt`, `data/repo/Repositories.kt` (`ShoppingRepository`), `ui/screen/grocery/ShoppingListScreen.kt` | `pending_mutations` Room table (v11), `Idempotency-Key` header, `MutationQueue`, `MutationDrainer` (+ `MutationDrainerTest`), `RefusedChangesDialog`, `MutationDrainerWorker` (OneTimeWork REPLACE CONNECTED, 1 min linear backoff), `sendOrQueue`, `waitingEntryIds` hides sent-later entries; server: `item_lots.idempotency_key`, `chores.idempotency_key` (migration 0005) |
+| Android sync worker (every 15 min, after signing in, after sending queued changes) | `android/.../data/sync/SyncWorker.kt`, `TangibleApp.kt` | `SyncWorker.schedule`, `runNow`, `UNIQUE_NAME`, `KEEP` policy, `ServerData.refresh` |
 | Docker image (multi-arch, non-root) | `Dockerfile`, `docker/entrypoint.sh` | `PUID/PGID/UMASK`, `tini`, `gosu`, `TANGIBLE_ALEMBIC_DIR` |
 | Retro interfaces (HTTP, telnet, gopher; off by default) | `server/src/tangible/retro/`, `server/tests/test_retro.py` | `can_view`, `can_edit`, `is_banned`, `record_attempt`, `TelnetSession`, `workflows/` |
 | Compose examples | `docker/docker-compose.{standard,postgres,unraid}.yml` | — |

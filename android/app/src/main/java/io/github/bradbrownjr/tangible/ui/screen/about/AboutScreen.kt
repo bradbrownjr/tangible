@@ -390,6 +390,7 @@ private val ANDROID_USER_GUIDE = """
 - Change server URL, test the connection, or sign out.
 
 ## Offline
-- Collections and items are cached on-device. Browse offline; edits require a live connection.
-- The cache refreshes automatically every 15 minutes in the background.
+- Collections, items, lists and stores are saved on the phone, so you can look at them when your server can't be reached.
+- Entries you check off a list, items you restock and chores you add are sent later. Other changes need a connection.
+- The saved copy is updated every 15 minutes in the background.
 """.trimIndent()

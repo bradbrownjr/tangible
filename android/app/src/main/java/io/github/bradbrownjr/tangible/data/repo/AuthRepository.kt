@@ -7,6 +7,9 @@ import io.github.bradbrownjr.tangible.data.auth.SignInClient
 import io.github.bradbrownjr.tangible.data.auth.SignInStep
 import io.github.bradbrownjr.tangible.data.auth.normalizedBaseUrl
 import io.github.bradbrownjr.tangible.data.sync.MutationDrainerWorker
+import io.github.bradbrownjr.tangible.data.sync.SyncWorker
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,12 +18,13 @@ import javax.inject.Singleton
  *   1. POST /auth/login with username/password against user-supplied base URL
  *   2. If the account uses two-factor, POST /auth/totp/confirm-login with the code
  *   3. Use returned cookie to POST /auth/tokens?name=<device> for a long-lived bearer token
- *   4. Persist (baseUrl, token, username) in [SessionStore]
+ *   4. Persist (baseUrl, token, username, user id) in [SessionStore]
  */
 @Singleton
 class AuthRepository @Inject constructor(
     private val session: SessionStore,
     private val signInClient: SignInClient,
+    private val data: ServerData,
     @ApplicationContext private val context: Context,
 ) {
     private val deviceName = "android-${android.os.Build.MODEL}".take(64)
@@ -31,7 +35,7 @@ class AuthRepository @Inject constructor(
         return when (val step = signInClient.signIn(base, username, password, deviceName)) {
             is SignInStep.NeedsCode -> step.ticket
             is SignInStep.Done -> {
-                saveSession(base, step.token, username)
+                saveSession(base, step, username)
                 null
             }
         }
@@ -42,13 +46,25 @@ class AuthRepository @Inject constructor(
         saveSession(base, signInClient.confirmCode(base, ticket, code, deviceName), username)
     }
 
-    private suspend fun saveSession(base: String, token: String, username: String) {
-        session.save(base, token, username)
+    /** Finishes even though saving the session closes the sign-in screen that called it. */
+    private suspend fun saveSession(
+        base: String,
+        signedIn: SignInStep.Done,
+        username: String,
+    ) = withContext(NonCancellable) {
+        // It may be another account, or the same name on another server.
+        data.clear()
+        session.save(base, signedIn.token, username, signedIn.userId)
         // Send anything that was still queued when this account was signed out.
         MutationDrainerWorker.enqueue(context)
+        SyncWorker.runNow(context)
     }
 
     suspend fun testConnection(serverUrl: String) = signInClient.checkServer(serverUrl.normalizedBaseUrl())
 
-    suspend fun logout() = session.clear()
+    /** Finishes even though signing out closes the screen that called it. */
+    suspend fun logout() = withContext(NonCancellable) {
+        session.clear()
+        data.clear()
+    }
 }

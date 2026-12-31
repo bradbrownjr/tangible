@@ -331,8 +331,8 @@ The Android app is offline-first:
 2. Open the app and enter your **server URL** (e.g.
    `https://tangible.example.com`) plus your username/password. The app
    exchanges them for a long-lived API token.
-3. Pick a collection. The app caches items locally in a Room database
-   so you can browse without signal.
+3. Pick a collection. The app keeps a copy of your collections, items and
+   shopping lists on the phone, so you can use them without signal.
 4. **Add items** including from the **Barcode scanner** (CameraX +
    ML Kit). Scanning an EAN/UPC pre-fills the identifier; combine with
    the URL scraper on the web side to enrich later.

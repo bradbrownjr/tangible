@@ -2,9 +2,13 @@ package io.github.bradbrownjr.tangible.data.sync
 
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import io.github.bradbrownjr.tangible.data.auth.Account
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
+import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemEntity
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.repo.SavedCopy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -23,6 +27,8 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 private class FakeDao(vararg rows: PendingMutationEntity) : PendingMutationDao {
     val rows = rows.toMutableList()
     override suspend fun getWaiting() = rows.filter { it.refusedStatus == null }
+    override fun observeWaiting(): Flow<List<PendingMutationEntity>> =
+        flowOf(rows.filter { it.refusedStatus == null })
     override fun observeRefused(): Flow<List<PendingMutationEntity>> =
         flowOf(rows.filter { it.refusedStatus != null })
     override suspend fun markRefused(id: String, status: Int, detail: String?) {
@@ -31,6 +37,15 @@ private class FakeDao(vararg rows: PendingMutationEntity) : PendingMutationDao {
     override suspend fun insert(mutation: PendingMutationEntity) { rows.add(mutation) }
     override suspend fun delete(id: String) { rows.removeAll { it.id == id } }
     override suspend fun clear() = rows.clear()
+}
+
+private class FakeFeed(vararg ids: String) : ShoppingFeedItemDao {
+    val ids = ids.toMutableList()
+    override fun observeAll(): Flow<List<ShoppingFeedItemEntity>> = flowOf(emptyList())
+    override suspend fun upsertAll(rows: List<ShoppingFeedItemEntity>) = Unit
+    override suspend fun deleteIn(listType: String) = Unit
+    override suspend fun delete(id: String) { ids.remove(id) }
+    override suspend fun clear() = ids.clear()
 }
 
 class MutationDrainerTest {
@@ -52,13 +67,18 @@ class MutationDrainerTest {
         server.enqueue(MockResponse().setResponseCode(code).setBody(body))
     }
 
-    private fun drain(dao: PendingMutationDao, account: String? = "brad"): Boolean {
+    private fun drain(
+        dao: PendingMutationDao,
+        account: String? = "brad",
+        userId: String? = null,
+        feed: ShoppingFeedItemDao = FakeFeed(),
+    ): Boolean {
         val api = Retrofit.Builder()
             .baseUrl(server.url("/api/"))
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(TangibleApi::class.java)
-        return runBlocking { MutationDrainer(api, dao, moshi).drain(account) }
+        return runBlocking { MutationDrainer(api, dao, feed, SavedCopy(), moshi).drain(account?.let { Account(it, userId) }) }
     }
 
     @Test fun `sent change leaves the queue with its key and original date`() {
@@ -139,10 +159,10 @@ class MutationDrainerTest {
                 id = "x", type = "CREATE_CHORE", payloadJson = "not json", refusedStatus = REFUSED_UNREADABLE,
             ),
         )
-        assertEquals(listOf("b", "old", "x"), refusedChanges(rows, "brad", moshi).map { it.id })
-        assertEquals(listOf("a", "old", "x"), refusedChanges(rows, "amy", moshi).map { it.id })
+        assertEquals(listOf("b", "old", "x"), refusedChanges(rows, Account("brad", null), moshi).map { it.id })
+        assertEquals(listOf("a", "old", "x"), refusedChanges(rows, Account("amy", null), moshi).map { it.id })
         assertTrue(refusedChanges(rows, null, moshi).isEmpty())
-        assertEquals("entry-b", refusedChanges(rows, "brad", moshi).first().payload.entry_id)
+        assertEquals("entry-b", refusedChanges(rows, Account("brad", null), moshi).first().payload.entry_id)
     }
 
     @Test fun `error page from a proxy keeps the change`() {
@@ -169,6 +189,17 @@ class MutationDrainerTest {
         assertEquals(1, dao.rows.size)
         reply(200)
         assertTrue(drain(dao, account = "Amy"))
+        assertTrue(dao.rows.isEmpty())
+    }
+
+    @Test fun `the same name on another server is another account`() {
+        val dao = FakeDao(
+            PendingMutationEntity("c", "CREATE_CHORE", """{"name":"Dust","account":"brad","account_id":"home"}"""),
+        )
+        assertTrue(drain(dao, userId = "work"))
+        assertEquals(0, server.requestCount)
+        reply(201, """{"id":"1","name":"Dust"}""")
+        assertTrue(drain(dao, userId = "home"))
         assertTrue(dao.rows.isEmpty())
     }
 
@@ -199,5 +230,27 @@ class MutationDrainerTest {
         assertTrue(drain(dao))
         assertEquals(listOf("x", "y"), dao.rows.map { it.id })
         assertTrue(dao.rows.all { it.refusedStatus == REFUSED_UNREADABLE })
+    }
+
+    @Test fun `sent entries leave the saved shopping list and refused ones stay`() {
+        val restock = PendingMutationEntity(
+            id = "c",
+            type = "RESTOCK_DEPLETED_ITEM",
+            payloadJson = """{"item_id":"milk","quantity":1,"account":"brad"}""",
+        )
+        val feed = FakeFeed("entry-a", "entry-b", "item:milk", "entry-other")
+        reply(200)
+        reply(403, """{"detail":"Not allowed"}""")
+        reply(200, """{"id":"l","item_id":"milk","quantity":1,"created_at":"2026-12-31T00:00:00Z"}""")
+        assertTrue(drain(FakeDao(purchase("a"), purchase("b"), restock), feed = feed))
+        assertEquals(listOf("entry-b", "entry-other"), feed.ids)
+    }
+
+    @Test fun `waiting entries are hidden only for the account that checked them off`() {
+        val restock = PendingMutationEntity("c", "RESTOCK_DEPLETED_ITEM", """{"item_id":"milk","account":"brad"}""")
+        val chore = PendingMutationEntity("d", "CREATE_CHORE", """{"name":"Dust","account":"brad"}""")
+        val rows = listOf(purchase("a"), purchase("b", account = "amy"), restock, chore)
+        assertEquals(setOf("entry-a", "item:milk"), waitingEntryIds(rows, Account("brad", null), moshi))
+        assertEquals(setOf("entry-b"), waitingEntryIds(rows, Account("Amy", null), moshi))
     }
 }

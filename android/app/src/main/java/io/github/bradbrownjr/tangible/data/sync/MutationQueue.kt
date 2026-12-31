@@ -5,13 +5,16 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.bradbrownjr.tangible.data.auth.Account
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.remote.isUnreachable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,11 +32,21 @@ data class PendingPayload(
     val next_due_at: String? = null,
     /** Who made the change, so it is never sent from somebody else's account. */
     val account: String? = null,
+    /** Two servers can have an account of the same name, but never with the same id. */
+    val account_id: String? = null,
 ) {
-    /** Changes saved by old versions have no account and belong to anyone. */
-    fun belongsTo(username: String?): Boolean =
-        account == null || account.equals(username, ignoreCase = true)
+    /** Changes saved by old versions have no account, or no id. Without an account they belong to anyone. */
+    fun belongsTo(who: Account?): Boolean = when {
+        account_id != null && who?.userId != null -> account_id == who.userId
+        else -> account == null || account.equals(who?.username, ignoreCase = true)
+    }
 }
+
+/** The id the shopping list gives the entry for an out-of-stock item. */
+fun depletedEntryId(itemId: String) = "item:$itemId"
+
+/** The shopping list entry the change is about, if any. */
+internal fun PendingPayload.shoppingEntryId(): String? = entry_id ?: item_id?.let(::depletedEntryId)
 
 /** The saved arguments, or null when they cannot be read. */
 internal fun PendingMutationEntity.payload(moshi: Moshi): PendingPayload? = try {
@@ -69,31 +82,58 @@ class MutationQueue @Inject constructor(
 
     /** Refused changes made by the signed-in account, until [dismiss] is called for them. */
     val refused: Flow<List<RefusedChange>> =
-        combine(dao.observeRefused(), session.username) { rows, username ->
-            refusedChanges(rows, username, moshi)
+        combine(dao.observeRefused(), session.account) { rows, account ->
+            refusedChanges(rows, account, moshi)
+        }
+
+    /**
+     * Shopping entries the signed-in account marked purchased or restocked, which
+     * the server does not know yet. The saved lists must not show them.
+     */
+    val waitingEntryIds: Flow<Set<String>> =
+        combine(dao.observeWaiting(), session.account) { rows, account ->
+            waitingEntryIds(rows, account, moshi)
         }
 
     suspend fun dismiss(changes: List<RefusedChange>) = changes.forEach { dao.delete(it.id) }
 
-    /** [id] must be the Idempotency-Key already used for the failed attempt. */
-    suspend fun add(id: String, type: String, payload: PendingPayload) {
-        val owned = payload.copy(account = session.username.first())
-        dao.insert(PendingMutationEntity(id = id, type = type, payloadJson = adapter.toJson(owned)))
-        // The phone can be online while the server is down, so do not wait for
-        // the next connectivity change.
-        MutationDrainerWorker.enqueue(context)
+    /**
+     * Sends a change, or queues it if the server can't be reached. Returns the
+     * reply, or null if it was queued. [send] must pass on the Idempotency-Key it
+     * gets: the server may have got the change even though no answer came back.
+     */
+    suspend fun <T : Any> sendOrQueue(type: String, payload: PendingPayload, send: suspend (String) -> T): T? {
+        // Before sending: somebody else may be signed in by the time it fails.
+        val account = session.account.first()
+        val id = UUID.randomUUID().toString()
+        return try {
+            send(id)
+        } catch (t: Throwable) {
+            if (!t.isUnreachable()) throw t
+            val owned = payload.copy(account = account?.username, account_id = account?.userId)
+            dao.insert(PendingMutationEntity(id = id, type = type, payloadJson = adapter.toJson(owned)))
+            // The phone can be online while the server is down, so do not wait for
+            // the next connectivity change.
+            MutationDrainerWorker.enqueue(context)
+            null
+        }
     }
 }
 
 internal fun refusedChanges(
     rows: List<PendingMutationEntity>,
-    username: String?,
+    account: Account?,
     moshi: Moshi,
 ): List<RefusedChange> {
-    if (username == null) return emptyList()
+    if (account == null) return emptyList()
     return rows.mapNotNull { row ->
         val payload = row.payload(moshi) ?: PendingPayload()
-        if (!payload.belongsTo(username)) return@mapNotNull null
+        if (!payload.belongsTo(account)) return@mapNotNull null
         RefusedChange(row.id, row.type, payload, row.refusedStatus ?: REFUSED_UNREADABLE, row.refusedDetail)
     }
 }
+
+internal fun waitingEntryIds(rows: List<PendingMutationEntity>, account: Account?, moshi: Moshi): Set<String> =
+    rows.mapNotNullTo(mutableSetOf()) { row ->
+        row.payload(moshi)?.takeIf { it.belongsTo(account) }?.shoppingEntryId()
+    }

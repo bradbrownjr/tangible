@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import io.github.bradbrownjr.tangible.data.auth.SessionStore
+import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -26,13 +27,18 @@ class MutationDrainerWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val drainer: MutationDrainer,
+    private val dao: PendingMutationDao,
     private val session: SessionStore,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         // Nothing can be sent while signed out; signing in starts the queue again.
         if (!session.isLoggedIn()) return Result.success()
-        return if (drainer.drain(session.username.first())) Result.success() else Result.retry()
+        val nothingToSend = dao.getWaiting().isEmpty()
+        if (!drainer.drain(session.account.first())) return Result.retry()
+        // What was just sent changed other things too, such as an item's stock.
+        if (!nothingToSend) SyncWorker.runNow(applicationContext)
+        return Result.success()
     }
 
     companion object {

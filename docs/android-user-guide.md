@@ -67,8 +67,8 @@ Collections with a preset category use context-aware field labels (e.g.
 ### Editing a collection
 
 Open a collection, then tap the **pencil icon** in the top-right corner.
-You can change the name, description, and default category. You must be an
-**editor** or **owner** of the collection to see the edit button.
+You can change the name and description. Only the **owner** of the collection
+sees this button and the one to delete the collection.
 
 ---
 
@@ -221,9 +221,22 @@ The About screen (hamburger menu → About) shows:
 
 ## Offline behaviour
 
-The app caches collections and items in an on-device Room database. You can
-browse your collection offline. A background **sync worker** refreshes the
-cache every 15 minutes when the device is online.
+The app keeps a copy of your data on the phone and shows it when your server
+can't be reached: when you have no signal, when you are away from a server that
+only works at home, or when the server is down. A banner at the top of the screen
+tells you that you are looking at the saved copy.
+
+| Works from the saved copy | Needs a connection |
+|---|---|
+| Collections and their items | Tasks, chores and alerts |
+| Item details, locations and manuals | Archived items you have not opened |
+| Photos you have opened before | Photos you have not opened yet |
+| Shopping lists, stores and aisles | Barcode lookup |
+| Search on the Home tab, except for tags and the text of attached files | |
+
+The copy is updated when you open or pull down a screen, right after you sign in,
+and every 15 minutes in the background while the phone is online. It is deleted
+when you sign out.
 
 Three kinds of change are saved on the phone when the server can't be reached:
 
@@ -231,8 +244,8 @@ Three kinds of change are saved on the phone when the server can't be reached:
 - restocking a depleted item from the shopping list
 - adding a chore
 
-The app sends them when the connection returns and keeps trying if the server
-is down. If you are signed out first, they wait until the same account signs in
+An entry you mark purchased disappears from the list right away. The app sends
+the change when the connection returns and keeps trying if the server is down. If you are signed out first, they wait until the same account signs in
 again.
 
 If Tangible refuses a saved change, for example because the entry was deleted,
@@ -240,7 +253,9 @@ the app shows a message with the change and the reason. For a chore it also show
 the notes and dates you entered, and you can copy the text. The message stays
 until you tap **Close**.
 
-Everything else, such as adding or editing items, needs a live connection.
+Everything else, such as adding or editing items, needs a live connection. If the
+server can't be reached, the app says that nothing was saved and keeps what you
+typed on the screen, so you can try again.
 
 ---
 

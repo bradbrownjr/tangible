@@ -335,4 +335,8 @@
     <string name="refused_reason_collection_deleted">La collection a été supprimée.</string>
     <string name="refused_reason_unreadable">La modification enregistrée est illisible.</string>
     <string name="refused_reason_other">Message du serveur : %s</string>
+    <string name="offline_banner">Serveur injoignable. Affichage des données enregistrées sur ce téléphone.</string>
+    <string name="offline_banner_shopping">Serveur injoignable. Affichage de votre liste enregistrée. Les entrées cochées seront envoyées plus tard.</string>
+    <string name="offline_nothing_saved">Le serveur est injoignable et rien n\'est enregistré sur ce téléphone pour cette page.</string>
+    <string name="offline_not_saved">Le serveur est injoignable, rien n\'a donc été enregistré. Réessayez une fois connecté.</string>
 </resources>

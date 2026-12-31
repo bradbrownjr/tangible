@@ -34,7 +34,7 @@ class SignInClientTest {
     @Test fun `password only account gets a token`() = runBlocking {
         reply(200, session, cookie = "s=abc")
         reply(201, token)
-        assertEquals(SignInStep.Done("raw"), client.signIn(base, "alice", "pw", "phone"))
+        assertEquals(SignInStep.Done("raw", "1"), client.signIn(base, "alice", "pw", "phone"))
         server.takeRequest()
         assertEquals("s=abc", server.takeRequest().getHeader("Cookie"))
     }
@@ -47,7 +47,7 @@ class SignInClientTest {
 
         reply(200, session, cookie = "s=abc")
         reply(201, token)
-        assertEquals("raw", client.confirmCode(base, "t1", " 123 456", "phone"))
+        assertEquals(SignInStep.Done("raw", "1"), client.confirmCode(base, "t1", " 123 456", "phone"))
         val confirm = server.takeRequest()
         assertEquals("/api/auth/totp/confirm-login", confirm.path)
         assertEquals("{\"ticket\":\"t1\",\"code\":\"123456\"}", confirm.body.readUtf8())

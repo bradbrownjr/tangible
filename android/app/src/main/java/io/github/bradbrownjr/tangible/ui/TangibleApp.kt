@@ -22,6 +22,7 @@ import io.github.bradbrownjr.tangible.ui.screen.grocery.ShoppingStoreListScreen
 import io.github.bradbrownjr.tangible.ui.screen.item.ItemDetailScreen
 import io.github.bradbrownjr.tangible.ui.screen.login.LoginScreen
 import io.github.bradbrownjr.tangible.ui.screen.scan.ScannerScreen
+import kotlinx.coroutines.flow.first
 
 object Routes {
     const val LOGIN = "login"
@@ -48,6 +49,9 @@ fun TangibleApp() {
     val nfcItemId by NfcManager.pendingNavigationItemId.collectAsState()
     LaunchedEffect(nfcItemId) {
         val id = nfcItemId ?: return@LaunchedEffect
+        // While nobody is signed in the item stays closed. Signing in opens it.
+        // Clear the id last, because that restarts this effect.
+        nav.currentBackStackEntryFlow.first { it.destination.route != Routes.LOGIN }
         NfcManager.pendingNavigationItemId.value = null
         nav.navigate(Routes.itemDetailEdit(id))
     }
@@ -56,6 +60,9 @@ fun TangibleApp() {
     // navigate back to Login regardless of which screen is currently showing.
     LaunchedEffect(loggedIn) {
         if (loggedIn == false) {
+            // Navigating before NavHost has set its graph crashes, and right after
+            // starting it may not have yet.
+            nav.currentBackStackEntryFlow.first()
             nav.navigate(Routes.LOGIN) {
                 popUpTo(0) { inclusive = true }
             }
@@ -81,8 +88,11 @@ fun TangibleApp() {
         ) {
             composable(Routes.LOGIN) {
                 LoginScreen(onLoggedIn = {
-                    nav.navigate(Routes.HOME) {
-                        popUpTo(Routes.LOGIN) { inclusive = true }
+                    // The new start destination may have opened Home already.
+                    if (nav.currentDestination?.route == Routes.LOGIN) {
+                        nav.navigate(Routes.HOME) {
+                            popUpTo(Routes.LOGIN) { inclusive = true }
+                        }
                     }
                 })
             }

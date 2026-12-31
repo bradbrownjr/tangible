@@ -335,4 +335,8 @@
     <string name="refused_reason_collection_deleted">La colección se eliminó.</string>
     <string name="refused_reason_unreadable">No se pudo leer el cambio guardado.</string>
     <string name="refused_reason_other">Mensaje del servidor: %s</string>
+    <string name="offline_banner">No se puede conectar con tu servidor. Se muestra lo guardado en este teléfono.</string>
+    <string name="offline_banner_shopping">No se puede conectar con tu servidor. Se muestra tu lista guardada. Las entradas que marques se enviarán más tarde.</string>
+    <string name="offline_nothing_saved">No se puede conectar con tu servidor y no hay nada guardado en este teléfono para mostrar aquí.</string>
+    <string name="offline_not_saved">No se puede conectar con tu servidor, así que esto no se guardó. Inténtalo de nuevo cuando tengas conexión.</string>
 </resources>

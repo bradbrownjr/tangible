@@ -35,7 +35,11 @@ data class SessionInfoDto(val user: UserDto, val expires_at: String)
 
 /** Reply to a password sign-in: a session, or a ticket when a two-factor code is needed. */
 @JsonClass(generateAdapter = true)
-data class LoginResponse(val totp_required: Boolean = false, val ticket: String? = null)
+data class LoginResponse(
+    val totp_required: Boolean = false,
+    val ticket: String? = null,
+    val user: UserDto? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class TotpLoginRequest(val ticket: String, val code: String)
@@ -51,12 +55,6 @@ data class CollectionDto(
     val default_category_slug: String? = null,
     val linked_list_type_slug: String? = null,
     val my_role: String? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class CollectionPatch(
-    val name: String? = null,
-    val description: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -467,15 +465,6 @@ data class ShoppingItemReadDto(
     val category_slug: String? = null,
     val list_type: String = "groceries",
     val created_at: String,
-)
-
-@JsonClass(generateAdapter = true)
-data class ShoppingItemPatchRequest(
-    val name: String? = null,
-    val quantity: Int? = null,
-    val brand: String? = null,
-    val notes: String? = null,
-    val category_slug: String? = null,
 )
 
 // ---------------------------------------------------------------------------

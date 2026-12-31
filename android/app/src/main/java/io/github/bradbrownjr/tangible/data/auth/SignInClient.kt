@@ -4,6 +4,7 @@ import com.squareup.moshi.Moshi
 import io.github.bradbrownjr.tangible.data.remote.AuthInterceptor
 import io.github.bradbrownjr.tangible.data.remote.BaseUrlInterceptor
 import io.github.bradbrownjr.tangible.data.remote.LoginRequest
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.remote.TotpLoginRequest
 import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
@@ -20,7 +21,7 @@ import javax.inject.Inject
 
 sealed interface SignInStep {
     /** Signed in; [token] is the long-lived API token. */
-    data class Done(val token: String) : SignInStep
+    data class Done(val token: String, val userId: String?) : SignInStep
 
     /** The password was right, but the account also needs a two-factor code. */
     data class NeedsCode(val ticket: String) : SignInStep
@@ -43,7 +44,9 @@ class SignInClient @Inject constructor(
     client: OkHttpClient,
 ) {
     private val client = client.newBuilder()
-        .apply { interceptors().removeAll { it is BaseUrlInterceptor || it is AuthInterceptor } }
+        .apply {
+            interceptors().removeAll { it is ServerStatus || it is BaseUrlInterceptor || it is AuthInterceptor }
+        }
         .build()
 
     suspend fun signIn(base: String, username: String, password: String, deviceName: String): SignInStep {
@@ -52,13 +55,13 @@ class SignInClient @Inject constructor(
         if (reply.totp_required) {
             return SignInStep.NeedsCode(reply.ticket ?: error("Server did not return a sign-in ticket"))
         }
-        return SignInStep.Done(createToken(api, deviceName))
+        return SignInStep.Done(createToken(api, deviceName), reply.user?.id)
     }
 
-    /** [code] is a 6-digit authenticator code or a backup code. Returns the API token. */
-    suspend fun confirmCode(base: String, ticket: String, code: String, deviceName: String): String {
+    /** [code] is a 6-digit authenticator code or a backup code. */
+    suspend fun confirmCode(base: String, ticket: String, code: String, deviceName: String): SignInStep.Done {
         val api = apiWithCookies(base)
-        try {
+        val session = try {
             // Authenticator apps show codes as "123 456".
             api.confirmTotpLogin(TotpLoginRequest(ticket, code.filterNot { it.isWhitespace() }))
         } catch (e: HttpException) {
@@ -68,7 +71,7 @@ class SignInClient @Inject constructor(
                 else -> e
             }
         }
-        return createToken(api, deviceName)
+        return SignInStep.Done(createToken(api, deviceName), session.user.id)
     }
 
     /** Throws unless a working Tangible API answers at [base]. */

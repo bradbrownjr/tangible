@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,16 +46,27 @@ import io.github.bradbrownjr.tangible.data.remote.CollectionDto
 import io.github.bradbrownjr.tangible.data.remote.ItemDto
 import io.github.bradbrownjr.tangible.data.remote.ItemTemplateDto
 import io.github.bradbrownjr.tangible.data.remote.PairCreateRequest
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.repo.CategoryRepository
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
+import io.github.bradbrownjr.tangible.data.repo.putChanged
+import io.github.bradbrownjr.tangible.data.repo.refreshEach
+import io.github.bradbrownjr.tangible.ui.ChangeError
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.changeText
+import io.github.bradbrownjr.tangible.ui.toUiError
 import javax.inject.Inject
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
@@ -68,6 +80,8 @@ import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
 
 enum class ViewMode { LIST, GRID }
 
+enum class WizardStep { CLOSED, PICK_PRESET, CONFIRM }
+
 /**
  * Lightweight "Collections as swipeable tabs" home view.
  *
@@ -80,12 +94,16 @@ enum class ViewMode { LIST, GRID }
 data class CollectionsTabsUi(
     val collections: List<CollectionDto> = emptyList(),
     val itemsByCollection: Map<String, List<ItemDto>> = emptyMap(),
-    val itemCountByCollection: Map<String, Int> = emptyMap(),
-    val loadingByCollection: Map<String, Boolean> = emptyMap(),
     val searchByCollection: Map<String, String> = emptyMap(),
-    val loading: Boolean = false,
     val refreshing: Boolean = false,
-    val error: String? = null,
+    /** Collections the server gave the items of since this screen opened. Only these are known to be empty. */
+    val loaded: Set<String> = emptySet(),
+    /** Why the last refresh failed. Only matters where nothing is saved. */
+    val loadError: UiError? = null,
+    /** Why the last change failed. */
+    val error: UiError? = null,
+    /** A dialog is sending. It stays open if that fails, and shows the error. */
+    val saving: Boolean = false,
     val wizardStep: WizardStep = WizardStep.CLOSED,
     val presets: List<CategoryDto> = emptyList(),
     val selectedPreset: CategoryDto? = null,
@@ -104,8 +122,11 @@ data class CollectionsTabsUi(
     val newItemAttrs: Map<String, String> = emptyMap(),
     val templatesByCollection: Map<String, List<ItemTemplateDto>> = emptyMap(),
     val viewMode: ViewMode = ViewMode.LIST,
-    val allItemsLoading: Boolean = false,
-)
+) {
+    /** These stay open when a change fails, and show the error themselves. */
+    val inputDialogOpen: Boolean
+        get() = wizardStep == WizardStep.CONFIRM || editingCollection != null || createItemForCollection != null
+}
 
 @HiltViewModel
 class CollectionsTabsViewModel @Inject constructor(
@@ -114,89 +135,100 @@ class CollectionsTabsViewModel @Inject constructor(
     private val categoryRepo: CategoryRepository,
     private val shoppingRepo: ShoppingRepository,
     private val api: TangibleApi,
+    serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(CollectionsTabsUi())
     val state: StateFlow<CollectionsTabsUi> = _state.asStateFlow()
 
-    init { refresh() }
+    private var refreshJob: Job? = null
 
-    fun refresh() = load(isRefresh = false)
-    fun pullRefresh() = load(isRefresh = true)
+    /** Goes up when a dialog opens or closes, so that a slow save closes only its own. */
+    private var dialog = 0
 
-    private fun load(isRefresh: Boolean) {
-        _state.value = _state.value.copy(
-            loading = !isRefresh && _state.value.collections.isEmpty(),
-            refreshing = isRefresh,
-            error = null,
-        )
+    init {
         viewModelScope.launch {
-            try {
-                val collections = collectionsRepo.list()
-                val cats = try { categoryRepo.load() } catch (_: Throwable) { emptyList() }
-                _state.value = _state.value.copy(
-                    collections = collections,
-                    presets = cats.filter { it.parent_id == null },
-                    loading = false,
-                    refreshing = false,
+            collectionsRepo.observe().collect { list -> _state.update { it.copy(collections = list) } }
+        }
+        viewModelScope.launch {
+            itemsRepo.observeByCollection().collect { items -> _state.update { it.copy(itemsByCollection = items) } }
+        }
+        viewModelScope.launch {
+            categoryRepo.observe().collect { cats ->
+                _state.update { it.copy(presets = cats.filter { cat -> cat.parent_id == null }) }
+            }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { refresh() } }
+        refresh()
+    }
+
+    /**
+     * Asks the server for the collections, and for the items of all of them, or
+     * only of [collectionId] and those it did not give yet.
+     */
+    fun refresh(collectionId: String? = null) {
+        refreshJob?.cancel()
+        _state.update { it.copy(refreshing = true, loadError = null) }
+        refreshJob = viewModelScope.launch {
+            val failure = try {
+                val loaded = _state.value.loaded
+                val ids = collectionsRepo.refresh().map { it.id }
+                    .filter { collectionId == null || it == collectionId || it !in loaded }
+                refreshEach(
+                    ids.map { id ->
+                        suspend {
+                            itemsRepo.refreshIn(id)
+                            _state.update { it.copy(loaded = it.loaded + id) }
+                        }
+                    } + suspend { categoryRepo.refresh() },
                 )
+                null
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    refreshing = false,
-                    error = t.message,
-                )
+                t.toUiError()
             }
+            _state.update { it.copy(refreshing = false, loadError = failure) }
         }
     }
 
-    fun loadItems(collectionId: String, force: Boolean = false) {
-        val cur = _state.value
-        if (!force && cur.itemsByCollection.containsKey(collectionId)) return
-        if (cur.loadingByCollection[collectionId] == true) return
-        _state.value = cur.copy(loadingByCollection = cur.loadingByCollection + (collectionId to true))
+    /** Sends a change. The saved copy, and so the screen, follows when it worked. */
+    private fun change(send: suspend () -> Unit) {
+        _state.update { it.copy(error = null) }
         viewModelScope.launch {
             try {
-                val items = itemsRepo.list(collectionId = collectionId)
-                val s = _state.value
-                val updatedItems = s.itemsByCollection + (collectionId to items)
-                _state.value = s.copy(
-                    itemsByCollection = updatedItems,
-                    itemCountByCollection = updatedItems.mapValues { it.value.size },
-                    loadingByCollection = s.loadingByCollection - collectionId,
-                )
+                send()
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                val s = _state.value
-                _state.value = s.copy(
-                    loadingByCollection = s.loadingByCollection - collectionId,
-                    error = t.message,
-                )
+                _state.update { it.copy(error = t.toUiError()) }
             }
         }
     }
 
-    fun loadAllItems() {
-        if (_state.value.allItemsLoading) return
-        _state.value = _state.value.copy(allItemsLoading = true)
-        viewModelScope.launch {
+    private fun newDialog() {
+        dialog++
+        _state.update { it.copy(saving = false, error = null) }
+    }
+
+    /** [change] for a dialog. [done] closes it, unless the user already did. */
+    private fun save(done: () -> Unit, send: suspend () -> Unit) {
+        if (_state.value.saving) return
+        val own = dialog
+        _state.update { it.copy(saving = true) }
+        change {
             try {
-                val collections = _state.value.collections
-                val results = collections.map { coll ->
-                    async { coll.id to itemsRepo.list(collectionId = coll.id) }
-                }.awaitAll().toMap()
-                val s = _state.value
-                val updatedItems = s.itemsByCollection + results
-                _state.value = s.copy(
-                    itemsByCollection = updatedItems,
-                    itemCountByCollection = updatedItems.mapValues { it.value.size },
-                    allItemsLoading = false,
-                )
-            } catch (_: Throwable) {
-                _state.value = _state.value.copy(allItemsLoading = false)
+                send()
+                if (own == dialog) done()
+            } finally {
+                if (own == dialog) _state.update { it.copy(saving = false) }
             }
         }
     }
+
+    fun clearError() = _state.update { it.copy(error = null) }
 
     fun openWizard() {
+        newDialog()
         _state.value = _state.value.copy(
             wizardStep = WizardStep.PICK_PRESET,
             newName = "",
@@ -204,7 +236,10 @@ class CollectionsTabsViewModel @Inject constructor(
             selectedPreset = null,
         )
     }
-    fun closeWizard() { _state.value = _state.value.copy(wizardStep = WizardStep.CLOSED) }
+    fun closeWizard() {
+        newDialog()
+        _state.value = _state.value.copy(wizardStep = WizardStep.CLOSED)
+    }
     fun pickPreset(cat: CategoryDto?) {
         _state.value = _state.value.copy(
             selectedPreset = cat,
@@ -219,20 +254,15 @@ class CollectionsTabsViewModel @Inject constructor(
         val s = _state.value
         val name = s.newName.trim()
         if (name.isEmpty()) return
-        viewModelScope.launch {
-            try {
-                api.createPair(
-                    PairCreateRequest(
-                        label = name,
-                        category_slug = s.selectedPreset?.slug,
-                        description = s.newDescription.takeIf { it.isNotBlank() },
-                    )
+        save(done = ::closeWizard) {
+            api.createPair(
+                PairCreateRequest(
+                    label = name,
+                    category_slug = s.selectedPreset?.slug,
+                    description = s.newDescription.takeIf { it.isNotBlank() },
                 )
-                _state.value = _state.value.copy(wizardStep = WizardStep.CLOSED)
-                refresh()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+            )
+            refresh()
         }
     }
 
@@ -252,14 +282,7 @@ class CollectionsTabsViewModel @Inject constructor(
 
     fun executeDelete(item: ItemDto) {
         _state.value = _state.value.copy(pendingDeleteItem = null)
-        viewModelScope.launch {
-            try {
-                itemsRepo.delete(item.id)
-                loadItems(item.collection_id, force = true)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+        change { itemsRepo.delete(item.id) }
     }
 
     fun confirmAddToList(item: ItemDto) {
@@ -272,47 +295,30 @@ class CollectionsTabsViewModel @Inject constructor(
 
     fun executeAddToList(item: ItemDto) {
         _state.value = _state.value.copy(pendingShoppingItem = null)
-        val brand = item.attrs["brand"] as? String
-        viewModelScope.launch {
-            try {
-                shoppingRepo.addItem(
-                    collectionId = item.collection_id,
-                    name = item.title,
-                    quantity = item.quantity,
-                    brand = brand,
-                    notes = item.notes,
-                    categorySlug = item.category_slug,
-                )
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+        change { addToList(item) }
     }
 
     fun executeMoveToList(item: ItemDto) {
         _state.value = _state.value.copy(pendingShoppingItem = null)
-        val brand = item.attrs["brand"] as? String
-        viewModelScope.launch {
-            try {
-                shoppingRepo.addItem(
-                    collectionId = item.collection_id,
-                    name = item.title,
-                    quantity = item.quantity,
-                    brand = brand,
-                    notes = item.notes,
-                    categorySlug = item.category_slug,
-                )
-                // Mark as depleted (restockable) rather than deleting outright.
-                itemsRepo.update(item.id, depleted = true)
-                loadItems(item.collection_id, force = true)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+        change {
+            addToList(item)
+            // Mark as depleted (restockable) rather than deleting outright.
+            itemsRepo.update(item.id, depleted = true)
         }
     }
 
+    private suspend fun addToList(item: ItemDto) = shoppingRepo.addItem(
+        collectionId = item.collection_id,
+        name = item.title,
+        quantity = item.quantity,
+        brand = item.attrs["brand"] as? String,
+        notes = item.notes,
+        categorySlug = item.category_slug,
+    )
+
     // ---- Edit collection ----
     fun startEditCollection(coll: CollectionDto) {
+        newDialog()
         _state.value = _state.value.copy(
             editingCollection = coll,
             editName = coll.name,
@@ -321,26 +327,19 @@ class CollectionsTabsViewModel @Inject constructor(
     }
     fun setEditName(v: String) { _state.value = _state.value.copy(editName = v) }
     fun setEditDescription(v: String) { _state.value = _state.value.copy(editDescription = v) }
-    fun cancelEditCollection() { _state.value = _state.value.copy(editingCollection = null) }
+    fun cancelEditCollection() {
+        newDialog()
+        _state.value = _state.value.copy(editingCollection = null)
+    }
     fun saveEditCollection() {
         val coll = _state.value.editingCollection ?: return
-        val name = _state.value.editName.trim()
-        if (name.isEmpty()) return
-        val desc = _state.value.editDescription.trim().takeIf { it.isNotEmpty() }
-        viewModelScope.launch {
-            try {
-                collectionsRepo.update(
-                    coll.id,
-                    io.github.bradbrownjr.tangible.data.remote.CollectionPatch(
-                        name = name,
-                        description = desc,
-                    ),
-                )
-                _state.value = _state.value.copy(editingCollection = null)
-                refresh()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+        if (_state.value.editName.isBlank()) return
+        val changes = buildMap<String, Any?> {
+            putChanged("name", _state.value.editName, coll.name)
+            putChanged("description", _state.value.editDescription, coll.description)
+        }
+        save(done = ::cancelEditCollection) {
+            if (changes.isNotEmpty()) collectionsRepo.updateFields(coll.id, changes)
         }
     }
 
@@ -354,18 +353,12 @@ class CollectionsTabsViewModel @Inject constructor(
     fun executeDeleteCollection() {
         val coll = _state.value.pendingDeleteCollection ?: return
         _state.value = _state.value.copy(pendingDeleteCollection = null)
-        viewModelScope.launch {
-            try {
-                collectionsRepo.delete(coll.id)
-                refresh()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+        change { collectionsRepo.delete(coll.id) }
     }
 
     // ---- Create item ----
     fun showCreateItem(coll: CollectionDto) {
+        newDialog()
         _state.value = _state.value.copy(
             createItemForCollection = coll,
             newItemTitle = "",
@@ -385,6 +378,7 @@ class CollectionsTabsViewModel @Inject constructor(
         }
     }
     fun dismissCreateItem() {
+        newDialog()
         _state.value = _state.value.copy(
             createItemForCollection = null,
             newItemTitle = "",
@@ -421,26 +415,16 @@ class CollectionsTabsViewModel @Inject constructor(
                     key to typed
                 }
         } else emptyMap()
-        viewModelScope.launch {
-            try {
-                itemsRepo.create(
-                    collectionId = coll.id,
-                    categorySlug = slug,
-                    title = title,
-                    subtitle = _state.value.newItemSubtitle.trim().ifEmpty { null },
-                    attrs = typedAttrs,
-                    templateId = activeTemplate?.id,
-                )
-                _state.value = _state.value.copy(
-                    createItemForCollection = null,
-                    newItemTitle = "",
-                    newItemSubtitle = "",
-                    newItemAttrs = emptyMap(),
-                )
-                loadItems(coll.id, force = true)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+        val subtitle = _state.value.newItemSubtitle.trim().ifEmpty { null }
+        save(done = ::dismissCreateItem) {
+            itemsRepo.create(
+                collectionId = coll.id,
+                categorySlug = slug,
+                title = title,
+                subtitle = subtitle,
+                attrs = typedAttrs,
+                templateId = activeTemplate?.id,
+            )
         }
     }
 
@@ -483,8 +467,6 @@ fun CollectionsTabsScreen(
     val pagerState = rememberPagerState(pageCount = { s.collections.size + 1 })
     val isAllPage = pagerState.currentPage == 0
     val currentColl = if (isAllPage) null else s.collections.getOrNull(pagerState.currentPage - 1)
-    // Include s.loading so the PTR indicator shows during the initial collection fetch.
-    val currentPageLoading = currentColl?.let { s.loadingByCollection[it.id] == true } ?: (s.allItemsLoading || s.loading)
 
     // ML Kit barcode decoder for the photo-as-barcode picker. Closed in onDispose.
     val context = LocalContext.current
@@ -520,16 +502,25 @@ fun CollectionsTabsScreen(
         }
     }
 
-    // Lazily load items for the current tab.
-    LaunchedEffect(pagerState.currentPage, s.collections) {
-        if (pagerState.currentPage == 0) {
-            vm.loadAllItems()
-        } else {
-            s.collections.getOrNull(pagerState.currentPage - 1)?.let { vm.loadItems(it.id) }
+    // Going back to the overview asks for changes made elsewhere. The first time,
+    // the view model is already doing that.
+    var firstVisit by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(isAllPage) {
+        if (isAllPage && !firstVisit) vm.refresh()
+        firstVisit = false
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val errorText = s.error?.takeIf { !s.inputDialogOpen }?.changeText()
+    LaunchedEffect(errorText) {
+        if (errorText != null) {
+            snackbarHostState.showSnackbar(errorText)
+            vm.clearError()
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             var tabsAccum by remember { mutableFloatStateOf(0f) }
             Box(
@@ -552,15 +543,14 @@ fun CollectionsTabsScreen(
                     },
                     actions = {
                         currentColl?.let { coll ->
-                            if (coll.my_role == "owner" || coll.my_role == "editor") {
+                            // The server lets only the owner do either.
+                            if (coll.my_role == "owner") {
                                 IconButton(onClick = { vm.startEditCollection(coll) }) {
                                     Icon(
                                         Icons.Default.Edit,
                                         contentDescription = stringResource(R.string.cd_edit_collection),
                                     )
                                 }
-                            }
-                            if (coll.my_role == "owner") {
                                 IconButton(onClick = { vm.confirmDeleteCollection(coll) }) {
                                     Icon(
                                         Icons.Default.Delete,
@@ -585,6 +575,7 @@ fun CollectionsTabsScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            OfflineBanner()
             ScrollableTabRow(
                 selectedTabIndex = pagerState.currentPage.coerceAtMost(s.collections.size),
                 edgePadding = 0.dp,
@@ -611,16 +602,8 @@ fun CollectionsTabsScreen(
             // PullToRefreshBox wraps the pager (not the other way around) so that the
             // vertical pull gesture is captured before HorizontalPager can intercept it.
             PullToRefreshBox(
-                isRefreshing = s.refreshing || currentPageLoading,
-                onRefresh = {
-                    if (isAllPage) {
-                        vm.pullRefresh()
-                        vm.loadAllItems()
-                    } else {
-                        vm.pullRefresh()
-                        currentColl?.let { vm.loadItems(it.id, force = true) }
-                    }
-                },
+                isRefreshing = s.refreshing,
+                onRefresh = { vm.refresh(currentColl?.id) },
                 modifier = Modifier.weight(1f),
             ) {
                 HorizontalPager(
@@ -630,15 +613,10 @@ fun CollectionsTabsScreen(
                 ) { page ->
                     if (page == 0) {
                         when {
-                            s.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(s.error!!, color = MaterialTheme.colorScheme.error)
-                                    OutlinedButton(onClick = vm::refresh) { Text(stringResource(R.string.retry)) }
+                            s.loadError != null && s.collections.isEmpty() ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    LoadErrorMessage(s.loadError!!, onRetry = { vm.refresh() })
                                 }
-                            }
                             else -> LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
                                 modifier = Modifier.fillMaxSize(),
@@ -649,7 +627,7 @@ fun CollectionsTabsScreen(
                                 gridItems(s.collections, key = { it.id }) { coll ->
                                     CollectionCard(
                                         collection = coll,
-                                        itemCount = s.itemCountByCollection[coll.id] ?: 0,
+                                        itemCount = s.itemsByCollection[coll.id]?.size ?: 0,
                                         onClick = {
                                             val idx = s.collections.indexOfFirst { it.id == coll.id }
                                             if (idx >= 0) scope.launch { pagerState.animateScrollToPage(idx + 1) }
@@ -662,9 +640,8 @@ fun CollectionsTabsScreen(
                             }
                         }
                     } else {
-                        val coll = s.collections[page - 1]
+                        val coll = s.collections.getOrNull(page - 1) ?: return@HorizontalPager
                         val items = s.itemsByCollection[coll.id] ?: emptyList()
-                        val pageLoading = s.loadingByCollection[coll.id] == true
                         Column(Modifier.fillMaxSize()) {
                             // In-tab toolbar: scan, image, add item
                             Row(
@@ -685,7 +662,7 @@ fun CollectionsTabsScreen(
                             // Always use a LazyColumn (even for empty/loading) so the outer
                             // PullToRefreshBox receives the nested-scroll pull gesture.
                             when {
-                                pageLoading && items.isEmpty() ->
+                                s.refreshing && items.isEmpty() ->
                                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                                         item {
                                             Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
@@ -696,7 +673,9 @@ fun CollectionsTabsScreen(
                                 items.isEmpty() -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                                     item {
                                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                            Column(
+                                            s.loadError?.takeIf { coll.id !in s.loaded }?.let { error ->
+                                                LoadErrorMessage(error, onRetry = { vm.refresh(coll.id) })
+                                            } ?: Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
@@ -911,12 +890,13 @@ private fun WizardDialogs(s: CollectionsTabsUi, vm: CollectionsTabsViewModel) {
                         label = { Text(stringResource(R.string.collection_description_optional)) },
                         singleLine = true,
                     )
+                    ChangeError(s.error)
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = vm::create,
-                    enabled = s.newName.isNotBlank(),
+                    enabled = s.newName.isNotBlank() && !s.saving,
                 ) { Text(stringResource(R.string.create)) }
             },
             dismissButton = { TextButton(onClick = vm::closeWizard) { Text(stringResource(R.string.cancel)) } },
@@ -982,10 +962,11 @@ private fun EditCollectionDialog(s: CollectionsTabsUi, vm: CollectionsTabsViewMo
                     label = { Text(stringResource(R.string.collection_description_optional)) },
                     singleLine = true,
                 )
+                ChangeError(s.error)
             }
         },
         confirmButton = {
-            TextButton(onClick = vm::saveEditCollection, enabled = s.editName.isNotBlank()) {
+            TextButton(onClick = vm::saveEditCollection, enabled = s.editName.isNotBlank() && !s.saving) {
                 Text(stringResource(R.string.save))
             }
         },
@@ -1115,10 +1096,11 @@ private fun CreateItemDialog(s: CollectionsTabsUi, vm: CollectionsTabsViewModel)
                         )
                     }
                 }
+                ChangeError(s.error)
             }
         },
         confirmButton = {
-            TextButton(onClick = vm::createItem, enabled = s.newItemTitle.isNotBlank()) {
+            TextButton(onClick = vm::createItem, enabled = s.newItemTitle.isNotBlank() && !s.saving) {
                 Text(stringResource(R.string.create))
             }
         },

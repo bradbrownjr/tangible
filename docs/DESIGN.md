@@ -93,6 +93,9 @@ For every UI affordance in the product, this is the canonical mapping.
 | Modal / blocking dialog | Dialog | `Modal.svelte` / `ConfirmDialog.svelte` | `AlertDialog` / `Dialog` |
 | Notice about lost work (must be read) | Dialog closed only by its button | (none yet) | `AlertDialog` with an empty `onDismissRequest` (`RefusedChangesDialog.kt`) |
 | Transient feedback | Snackbar | `Toast.svelte` | `Snackbar` |
+| Saved data is shown because the server can't be reached | Full-width `secondaryContainer` strip under the top bar | (none, the web needs the server) | `OfflineBanner` (`ui/Offline.kt`) |
+| Nothing to show and loading failed | Centered error text with a Retry button | `EmptyState.svelte` | `LoadErrorMessage` (`ui/Offline.kt`) |
+| A change failed | Error text in the open dialog or sheet, else a snackbar | `Toast.svelte` | `ChangeError` or `UiError.changeText()` (`ui/Offline.kt`) |
 | Tabular data | Data Table | `DataTable.svelte` | (use `LazyColumn` of rows) |
 
 When a new affordance is needed, add a row above and create the components
@@ -218,6 +221,29 @@ The `OutlinedTextField(value, onValueChange, ...)` overload has no `contentPaddi
 
 ---
 
+## Android: saved data first
+
+Every Android screen that shows server data reads it the same way:
+
+1. The repository's `observe...()` Flow gives what is saved on the phone. The
+   screen shows that at once and follows every change to it.
+2. The view model calls the matching `refresh...()`, which replaces the saved
+   copy with the server's current data or throws.
+3. A failed refresh is shown only where nothing is saved (`LoadErrorMessage`).
+   Otherwise the saved copy stays and `OfflineBanner` explains why.
+4. After a change, the repository updates the saved copy. The view model does not
+   edit its own list. Both kinds of write go through `SavedCopy`.
+5. The view model collects `ServerStatus.backOnline` and refreshes.
+
+Never show a spinner instead of saved data, and never close a dialog before the
+server has accepted what was typed in it. Its button is disabled while it sends.
+
+`ServerStatus` decides what "offline" means, from the app's own requests. Do not
+use Android's network state for it: the phone can be online while a server at
+home does not answer.
+
+---
+
 ## Cross-platform parity table
 
 Every shipped web route maps to an Android screen unless explicitly
@@ -230,7 +256,7 @@ tracked TODO with the file path).
 | Auth — login | `/login` | `screen/login/LoginScreen.kt` | Accounts with two-factor get a second step that replaces the form: prompt, code field, Verify, Back |
 | Auth — register | `/register` | (web-only) | Android piggybacks login flow |
 | Collections home | `/collections` | `screen/collections/CollectionsTabsScreen.kt` | Canonical index reference |
-| Collection detail | `/collections/[id]` | `screen/collections/CollectionListScreen.kt` | Canonical detail reference |
+| Collection detail | `/collections/[id]` | `screen/collections/CollectionsTabsScreen.kt` (one tab per collection) | Canonical detail reference |
 | Lists home | `/lists` | `screen/collections/CollectionsTabsScreen.kt` (Lists tab) | Must match Collections home anatomy |
 | List by type | `/lists/[type]` | `screen/grocery/ShoppingListScreen.kt` | |
 | Item detail | (modal in collection detail) | `screen/item/ItemDetailScreen.kt` | Web edits inline; Android has dedicated screen |

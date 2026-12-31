@@ -1891,45 +1891,33 @@ This phase is the "uniformity between sections and tabs" fix.
 
 ---
 
-## Phase 23: Android true offline (proposed)
+## Phase 23: Android true offline (in progress)
 
-The offline architecture is half-wired: Room caches collections, items,
-categories, locations, and the shopping feed, and the repositories expose
-`observe()` Flows, but **no screen consumes them**, and the imperative
-`list()`/`get()` calls screens actually use throw on network error. Net
-effect today: opening the app offline shows error states almost
-everywhere; the only reliable offline actions are purchase/restock on an
-already-loaded shopping list and queuing a chore. The fix is mostly
-plumbing, not new architecture.
+Screens show what is saved on the phone first and refresh it from the server.
+The pattern is in `docs/DESIGN.md` ("Android: saved data first").
 
-- **Design: cache-first read policy** `[opus]` : one decision applied
-  everywhere, either screens collect the existing Room `observe()` Flows
-  with network refresh as a side effect (preferred, enables live updates),
-  or every repository `list()`/`get()` gains a cache fallback on
-  `IOException`. Document the chosen pattern in `docs/DESIGN.md`.
-- **Wire the four core screens to cache** `[sonnet]` : Collections tabs
-  (`CollectionsTabsScreen.kt:126-175`), collection list
-  (`CollectionListScreen.kt:66`), item detail (`ItemDetailScreen.kt:98-111`
-  plus a fallback in `ItemRepository.get()`, `Repositories.kt:192-196`),
-  and locations (`Repositories.kt:340-388`).
-- **Fix shopping cold-start offline** `[sonnet]` : `ShoppingListScreen.load()`
-  (`ShoppingListScreen.kt:161-182`) already gets a cached feed, then
-  discards it because sibling `collectionRepo.list()` / `listStores()`
-  calls throw. Wrap the non-essential calls in their own try/catch as is
-  already done for `listCategories`.
-- **Cache chores, tasks, and maintenance** `[sonnet]` : add Room entities
-  plus repository read-through for the three screens that currently have
-  no offline path at all (`MaintenanceScreen.kt:127-141`,
-  `ChoresScreen.kt:104-115`), and extend `PendingMutationEntity` coverage
-  beyond the current three mutation types (complete-chore, complete-task,
-  and shopping add/delete are the next most valuable).
-- **Explicit image caching** `[sonnet]` : the Coil `ImageLoader`
-  (`NetworkModule.kt:67-68`) relies on implicit defaults; configure an
-  explicit `DiskCache` with a size budget and pre-warm item thumbnails
-  during `SyncWorker` refresh so item lists have art offline.
-- **Consistent offline indicator** `[haiku]` : the shopping list's offline
-  banner (`ShoppingListUi.isOnline`) becomes a shared composable shown on
-  every cached screen, so stale-but-usable data is visibly labeled.
+Shipped in v0.26.0:
+
+- **Saved data first** on the Home search, Collections, item details, Lists,
+  Stores and aisles, with locations, manuals and the list of photos.
+- **Shopping lists open offline**, and entries checked off offline stay gone
+  after a restart.
+- **Offline banner** (`OfflineBanner`) on all of those, based on whether the
+  server answers instead of whether the phone has a network.
+- **Large collections**: all items are loaded, not only the first 100.
+- **Opened photos** are kept and shown offline.
+
+Remaining:
+
+- **Save chores, tasks, maintenance and alerts** `[sonnet]` : the Tasks and Alerts
+  tabs and a collection's chores still show an error offline
+  (`MaintenanceScreen.kt`, `ChoresScreen.kt`, `AlertsScreen.kt`).
+- **Queue more changes** `[sonnet]` : completing a chore, completing a task, and
+  adding or deleting shopping entries are the next most valuable. Each needs an
+  `Idempotency-Key` check on the server first.
+- **Photos ahead of time** `[sonnet]` : download item thumbnails during
+  `ServerData.refresh()`, with a set limit on the space they use. Today a photo is
+  only there if it was opened before.
 
 ---
 

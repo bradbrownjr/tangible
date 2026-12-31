@@ -335,4 +335,8 @@
     <string name="refused_reason_collection_deleted">La collezione è stata eliminata.</string>
     <string name="refused_reason_unreadable">Impossibile leggere la modifica salvata.</string>
     <string name="refused_reason_other">Messaggio del server: %s</string>
+    <string name="offline_banner">Server non raggiungibile. Vengono mostrati i dati salvati su questo telefono.</string>
+    <string name="offline_banner_shopping">Server non raggiungibile. Viene mostrata la lista salvata. Le voci spuntate verranno inviate più tardi.</string>
+    <string name="offline_nothing_saved">Il server non è raggiungibile e su questo telefono non c\'è nulla di salvato da mostrare qui.</string>
+    <string name="offline_not_saved">Il server non è raggiungibile, quindi la modifica non è stata salvata. Riprova quando sei connesso.</string>
 </resources>

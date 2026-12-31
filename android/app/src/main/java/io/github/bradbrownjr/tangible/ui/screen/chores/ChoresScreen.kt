@@ -58,12 +58,11 @@ import io.github.bradbrownjr.tangible.data.remote.ChoreDto
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.sync.MutationQueue
 import io.github.bradbrownjr.tangible.data.sync.PendingPayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
 
 // ---------------------------------------------------------------------------
@@ -122,38 +121,35 @@ class ChoresViewModel @Inject constructor(
         onDone: () -> Unit,
     ) {
         viewModelScope.launch {
-            val key = UUID.randomUUID().toString()
+            val new = ChoreCreateDto(
+                name = name,
+                notes = notes?.takeIf { it.isNotBlank() },
+                interval_days = intervalDays,
+                next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
+            )
+            val payload = PendingPayload(
+                collection_id = collectionId,
+                name = new.name,
+                notes = new.notes,
+                interval_days = new.interval_days,
+                next_due_at = new.next_due_at,
+            )
             try {
-                val chore = api.createChore(
-                    collectionId,
-                    ChoreCreateDto(
-                        name = name,
-                        notes = notes?.takeIf { it.isNotBlank() },
-                        interval_days = intervalDays,
-                        next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
-                    ),
-                    key,
-                )
-                _state.value = _state.value.copy(
-                    chores = (_state.value.chores + chore).sortedWith(
-                        compareBy(nullsLast()) { it.next_due_at }
+                val chore = mutations.sendOrQueue("CREATE_CHORE", payload) { key ->
+                    api.createChore(collectionId, new, key)
+                }
+                _state.value = if (chore == null) {
+                    _state.value.copy(error = "No connection — chore will sync when online")
+                } else {
+                    _state.value.copy(
+                        chores = (_state.value.chores + chore).sortedWith(
+                            compareBy(nullsLast()) { it.next_due_at }
+                        )
                     )
-                )
+                }
                 onDone()
-            } catch (e: IOException) {
-                mutations.add(
-                    key,
-                    "CREATE_CHORE",
-                    PendingPayload(
-                        collection_id = collectionId,
-                        name = name,
-                        notes = notes?.takeIf { it.isNotBlank() },
-                        interval_days = intervalDays,
-                        next_due_at = nextDueAt?.takeIf { it.isNotBlank() },
-                    ),
-                )
-                _state.value = _state.value.copy(error = "No connection — chore will sync when online")
-                onDone()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 _state.value = _state.value.copy(error = e.message)
             }

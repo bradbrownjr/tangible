@@ -65,17 +65,26 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.remote.CollectionDto
-import io.github.bradbrownjr.tangible.data.remote.ItemCreate
 import io.github.bradbrownjr.tangible.data.remote.ItemDto
-import io.github.bradbrownjr.tangible.data.remote.ItemPatch
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
+import io.github.bradbrownjr.tangible.data.remote.isUnreachable
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
+import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.ChangeError
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.changeText
+import io.github.bradbrownjr.tangible.ui.toUiError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -97,7 +106,10 @@ data class HomeUi(
     val collections: List<CollectionDto> = emptyList(),
     val loading: Boolean = false,
     val searched: Boolean = false,
-    val error: String? = null,
+    val error: UiError? = null,
+    /** The add dialog is sending. It stays open if that fails, and shows [addError]. */
+    val adding: Boolean = false,
+    val addError: UiError? = null,
     val alertCount: Int = 0,
 )
 
@@ -106,99 +118,125 @@ class HomeTabViewModel @Inject constructor(
     private val api: TangibleApi,
     private val items: ItemRepository,
     private val collectionsRepo: CollectionRepository,
+    private val shoppingRepo: ShoppingRepository,
+    private val serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUi())
     val state: StateFlow<HomeUi> = _state.asStateFlow()
 
     private var searchJob: Job? = null
 
+    /** Goes up when the add dialog opens or closes, so that a slow save is only reported in its own. */
+    private var addDialog = 0
+
     init {
         viewModelScope.launch {
-            try {
-                val cols = collectionsRepo.list()
-                _state.value = _state.value.copy(collections = cols)
-            } catch (_: Throwable) {
-                // surfaced lazily when user tries to add
-            }
+            collectionsRepo.observe().collect { cols -> _state.update { it.copy(collections = cols) } }
         }
         viewModelScope.launch {
             try {
                 val count = api.getAlerts(withinDays = 30).size
-                _state.value = _state.value.copy(alertCount = count)
+                _state.update { it.copy(alertCount = count) }
             } catch (_: Throwable) { /* non-fatal */ }
         }
+        viewModelScope.launch { serverStatus.backOnline.collect { search() } }
     }
 
     fun onQueryChange(value: String) {
-        _state.value = _state.value.copy(q = value)
-        scheduleSearch()
+        _state.update { it.copy(q = value) }
+        search(delayMillis = 250)
     }
 
     fun setField(field: HomeSearchField) {
-        _state.value = _state.value.copy(field = field)
-        if (_state.value.q.isNotBlank()) runSearch()
+        _state.update { it.copy(field = field) }
+        search()
     }
 
     fun setIncludeArchived(value: Boolean) {
-        _state.value = _state.value.copy(includeArchived = value)
-        if (_state.value.q.isNotBlank()) runSearch()
+        _state.update { it.copy(includeArchived = value) }
+        search()
     }
 
-    private fun scheduleSearch() {
+    private fun search(delayMillis: Long = 0) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            delay(250)
+            delay(delayMillis)
             runSearch()
         }
     }
 
-    fun runSearch() {
+    private suspend fun runSearch() {
         val q = _state.value.q.trim()
         if (q.isEmpty()) {
-            _state.value = _state.value.copy(results = emptyList(), searched = false, error = null)
+            _state.update { it.copy(results = emptyList(), loading = false, searched = false, error = null) }
             return
         }
-        _state.value = _state.value.copy(loading = true, error = null)
-        viewModelScope.launch {
-            try {
-                val r = items.search(
-                    q = q,
-                    field = _state.value.field.wire,
-                    includeArchived = _state.value.includeArchived,
-                    limit = 50,
-                )
-                _state.value = _state.value.copy(results = r, loading = false, searched = true)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    results = emptyList(),
-                    loading = false,
-                    searched = true,
-                    error = t.message,
-                )
+        val field = _state.value.field.wire
+        val archived = _state.value.includeArchived
+        suspend fun showSaved() {
+            val entries = if (field == HomeSearchField.ALL.wire) shoppingRepo.searchSaved(q) else emptyList()
+            val found = items.searchSaved(q, field, archived, SEARCH_LIMIT) + entries
+            _state.update { it.copy(results = found, loading = false, searched = true, error = null) }
+        }
+
+        // Do not make the user wait for a server that did not answer last time.
+        if (serverStatus.offline.value) showSaved()
+        else _state.update { it.copy(loading = true, error = null) }
+        try {
+            val found = items.search(q, field, archived, SEARCH_LIMIT)
+            _state.update { it.copy(results = found, loading = false, searched = true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (t.isUnreachable()) showSaved()
+            else _state.update {
+                it.copy(results = emptyList(), loading = false, searched = true, error = t.toUiError())
             }
         }
     }
 
+    /** Returns the new item, or null if it was not added or the dialog has been closed since. */
     suspend fun quickAdd(collectionId: String, asWishlist: Boolean): ItemDto? {
         val title = _state.value.q.trim()
-        if (title.isEmpty()) return null
+        if (title.isEmpty() || _state.value.adding) return null
+        val own = addDialog
+        _state.update { it.copy(adding = true, addError = null) }
+        return try {
+            create(collectionId, title, asWishlist).takeIf { own == addDialog }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (own == addDialog) _state.update { it.copy(addError = t.toUiError()) }
+            null
+        } finally {
+            if (own == addDialog) _state.update { it.copy(adding = false) }
+        }
+    }
+
+    private suspend fun create(collectionId: String, title: String, asWishlist: Boolean): ItemDto {
         val col = _state.value.collections.firstOrNull { it.id == collectionId }
         val slug = col?.default_category_slug ?: "general"
-        val created = api.createItem(
-            ItemCreate(
-                collection_id = collectionId,
-                category = slug,
-                title = title,
-            ),
-        )
+        val created = items.create(collectionId = collectionId, categorySlug = slug, title = title)
         if (asWishlist) {
             try {
-                api.patchItem(created.id, ItemPatch(wanted = true))
+                items.updateFields(created.id, mapOf("wanted" to true))
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 // best-effort; item still landed in collection
             }
         }
         return created
+    }
+
+    /** Call when the add dialog opens or closes. */
+    fun newAddDialog() {
+        addDialog++
+        _state.update { it.copy(adding = false, addError = null) }
+    }
+
+    private companion object {
+        const val SEARCH_LIMIT = 50
     }
 }
 
@@ -259,6 +297,7 @@ fun HomeTabScreen(
                         },
                     )
                 }
+                OfflineBanner()
             }
         },
     ) { padding ->
@@ -311,7 +350,7 @@ fun HomeTabScreen(
             }
 
             s.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(it.changeText(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
             when {
@@ -337,6 +376,7 @@ fun HomeTabScreen(
                                     if (s.collections.isNotEmpty()) {
                                         addCollectionId = s.collections.first().id
                                         addAsWishlist = true
+                                        vm.newAddDialog()
                                         addOpen = true
                                     }
                                 },
@@ -434,25 +474,28 @@ fun HomeTabScreen(
         var menuOpen by remember { mutableStateOf(false) }
         val selectedCol = s.collections.firstOrNull { it.id == addCollectionId }
         AlertDialog(
-            onDismissRequest = { addOpen = false },
+            onDismissRequest = { addOpen = false; vm.newAddDialog() },
             confirmButton = {
                 TextButton(
                     onClick = {
                         scope.launch {
                             val created = vm.quickAdd(addCollectionId, addAsWishlist)
-                            addOpen = false
-                            if (created != null) onItemEdit(created.id)
+                            if (created != null) {
+                                addOpen = false
+                                onItemEdit(created.id)
+                            }
                         }
                     },
-                    enabled = addCollectionId.isNotBlank(),
+                    enabled = addCollectionId.isNotBlank() && !s.adding,
                 ) { Text(stringResource(R.string.home_add_dialog_add)) }
             },
             dismissButton = {
-                TextButton(onClick = { addOpen = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { addOpen = false; vm.newAddDialog() }) { Text(stringResource(R.string.cancel)) }
             },
             title = { Text(stringResource(R.string.home_add_dialog_title, s.q.trim())) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChangeError(s.addError)
                     Text(
                         stringResource(R.string.home_add_dialog_collection),
                         style = MaterialTheme.typography.bodySmall,

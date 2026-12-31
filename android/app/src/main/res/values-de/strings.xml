@@ -335,4 +335,8 @@
     <string name="refused_reason_collection_deleted">Die Sammlung wurde gelöscht.</string>
     <string name="refused_reason_unreadable">Die gespeicherte Änderung konnte nicht gelesen werden.</string>
     <string name="refused_reason_other">Meldung des Servers: %s</string>
+    <string name="offline_banner">Server nicht erreichbar. Angezeigt wird, was auf diesem Telefon gespeichert ist.</string>
+    <string name="offline_banner_shopping">Server nicht erreichbar. Angezeigt wird deine gespeicherte Liste. Abgehakte Einträge werden später gesendet.</string>
+    <string name="offline_nothing_saved">Der Server ist nicht erreichbar, und auf diesem Telefon ist hierfür nichts gespeichert.</string>
+    <string name="offline_not_saved">Der Server ist nicht erreichbar, daher wurde das nicht gespeichert. Versuche es erneut, wenn du verbunden bist.</string>
 </resources>

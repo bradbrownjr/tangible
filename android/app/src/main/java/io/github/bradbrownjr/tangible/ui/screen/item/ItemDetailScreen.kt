@@ -39,18 +39,32 @@ import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.bradbrownjr.tangible.R
 import io.github.bradbrownjr.tangible.data.remote.ItemDto
-import io.github.bradbrownjr.tangible.data.remote.ItemPatch
 import io.github.bradbrownjr.tangible.data.remote.LocationDto
 import io.github.bradbrownjr.tangible.data.remote.ManualBundleDto
 import io.github.bradbrownjr.tangible.data.remote.PhotoDto
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
 import io.github.bradbrownjr.tangible.data.repo.LocationRepository
 import io.github.bradbrownjr.tangible.data.repo.BundleRepository
 import io.github.bradbrownjr.tangible.data.repo.PhotoRepository
 import io.github.bradbrownjr.tangible.nfc.NfcManager
+import io.github.bradbrownjr.tangible.ui.ChangeError
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.changeText
+import io.github.bradbrownjr.tangible.ui.toUiError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import javax.inject.Inject
@@ -60,23 +74,15 @@ data class ItemDetailUi(
     val loading: Boolean = true,
     val saving: Boolean = false,
     val editing: Boolean = false,
-    val error: String? = null,
-    val saved: Boolean = false,
+    /** Why there is nothing to show. */
+    val loadError: UiError? = null,
+    /** Why the last change failed. */
+    val error: UiError? = null,
+    val form: ItemForm = ItemForm(),
     // Photos
     val photos: List<PhotoDto> = emptyList(),
     val photosLoading: Boolean = false,
     val fullScreenPhoto: PhotoDto? = null,
-    // Editable fields (mirrors item when editing starts)
-    val title: String = "",
-    val subtitle: String = "",
-    val notes: String = "",
-    val condition: String = "",
-    val quantity: String = "1",
-    val purchasePrice: String = "",
-    val currentValue: String = "",
-    val currency: String = "",
-    val locationId: String = "",
-    val brand: String = "",
     val locations: List<LocationDto> = emptyList(),
     val bundles: List<ManualBundleDto> = emptyList(),
 )
@@ -87,139 +93,129 @@ class ItemDetailViewModel @Inject constructor(
     private val photos: PhotoRepository,
     private val locations: LocationRepository,
     private val bundles: BundleRepository,
+    serverStatus: ServerStatus,
     savedState: SavedStateHandle,
 ) : ViewModel() {
     private val itemId: String = savedState.get<String>("itemId").orEmpty()
     private val _state = MutableStateFlow(ItemDetailUi())
     val state: StateFlow<ItemDetailUi> = _state.asStateFlow()
 
-    init { load() }
+    init {
+        // A missing row means "not saved" and never "deleted": load() finds that out.
+        viewModelScope.launch { items.observe(itemId).filterNotNull().collect(::show) }
+        viewModelScope.launch {
+            items.observe(itemId).mapNotNull { it?.collection_id }.distinctUntilChanged()
+                .collectLatest { collectionId ->
+                    launch { quietly { locations.refresh(collectionId) } }
+                    locations.observeTree(collectionId).collect { tree -> _state.update { it.copy(locations = tree) } }
+                }
+        }
+        viewModelScope.launch {
+            photos.observe(itemId).collect { list -> _state.update { it.copy(photos = list) } }
+        }
+        viewModelScope.launch {
+            bundles.observeForItem(itemId).collect { list -> _state.update { it.copy(bundles = list) } }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { load() } }
+        load()
+    }
+
+    private fun show(item: ItemDto) = _state.update { s ->
+        val first = s.item == null
+        s.copy(
+            item = item,
+            loading = false,
+            loadError = null,
+            editing = first || s.editing,
+            form = if (first) item.toForm() else s.form.rebase(s.item!!.toForm(), item.toForm()),
+        )
+    }
 
     fun load() {
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.update { it.copy(loading = it.item == null, loadError = null) }
         viewModelScope.launch {
             try {
-                val item = items.get(itemId)
-                _state.value = _state.value.copy(item = item, loading = false)
-                startEditing()
-                loadPhotos()
-                loadBundles()
+                show(items.refresh(itemId))
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                _state.value = _state.value.copy(loading = false, error = t.message)
+                // Keep showing the saved copy. There is none if the server just said the item is gone.
+                val saved = items.observe(itemId).first() != null
+                _state.update { s ->
+                    if (saved) s.copy(loading = false)
+                    else s.copy(item = null, editing = false, loading = false, loadError = t.toUiError())
+                }
+            }
+        }
+        loadPhotos()
+        viewModelScope.launch { quietly { bundles.refreshForItem(itemId) } }
+    }
+
+    private fun loadPhotos() {
+        _state.update { it.copy(photosLoading = true) }
+        viewModelScope.launch {
+            quietly { photos.refresh(itemId) }
+            _state.update { it.copy(photosLoading = false) }
+        }
+    }
+
+    /** For the parts of the page that are simply left as they were when they cannot be loaded. */
+    private suspend fun quietly(refresh: suspend () -> Unit) {
+        try {
+            refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun deletePhoto(photoId: String) = change { photos.delete(itemId, photoId); loadPhotos() }
+
+    fun uploadPhoto(bytes: ByteArray, mimeType: String) =
+        change { photos.upload(itemId, bytes, mimeType); loadPhotos() }
+
+    private fun change(send: suspend () -> Unit) {
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            try {
+                send()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.toUiError()) }
             }
         }
     }
 
-    fun loadPhotos() {
-        _state.value = _state.value.copy(photosLoading = true)
-        viewModelScope.launch {
-            try {
-                val list = photos.list(itemId)
-                _state.value = _state.value.copy(photos = list, photosLoading = false)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(photosLoading = false)
-            }
-        }
-    }
+    fun clearError() = _state.update { it.copy(error = null) }
 
-    fun loadBundles() {
-        viewModelScope.launch {
-            try {
-                val list = bundles.listForItem(itemId)
-                _state.value = _state.value.copy(bundles = list)
-            } catch (_: Throwable) { /* keep empty list */ }
-        }
-    }
+    fun openFullScreen(photo: PhotoDto) = _state.update { it.copy(fullScreenPhoto = photo) }
 
-    fun deletePhoto(photoId: String) {
-        viewModelScope.launch {
-            try {
-                photos.delete(photoId)
-                loadPhotos()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
-    }
+    fun closeFullScreen() = _state.update { it.copy(fullScreenPhoto = null) }
 
-    fun uploadPhoto(bytes: ByteArray, mimeType: String) {
-        viewModelScope.launch {
-            try {
-                photos.upload(itemId, bytes, mimeType)
-                loadPhotos()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
-    }
-
-    fun openFullScreen(photo: PhotoDto) {
-        _state.value = _state.value.copy(fullScreenPhoto = photo)
-    }
-
-    fun closeFullScreen() {
-        _state.value = _state.value.copy(fullScreenPhoto = null)
-    }
-
-    fun startEditing() {
-        val item = _state.value.item ?: return
-        _state.value = _state.value.copy(
-            editing = true,
-            title = item.title,
-            subtitle = item.subtitle.orEmpty(),
-            notes = item.notes.orEmpty(),
-            condition = item.condition.orEmpty(),
-            quantity = item.quantity.toString(),
-            purchasePrice = item.purchase_price?.toString().orEmpty(),
-            currentValue = item.current_value?.toString().orEmpty(),
-            currency = item.currency.orEmpty(),
-            locationId = item.location_id.orEmpty(),
-            brand = (item.attrs["brand"] as? String).orEmpty(),
-        )
-        viewModelScope.launch {
-            try {
-                val locs = locations.listTree(item.collection_id)
-                _state.value = _state.value.copy(locations = locs)
-            } catch (_: Throwable) { /* keep empty list */ }
-        }
-    }
-
-    fun cancelEditing() {
-        _state.value = _state.value.copy(editing = false)
-    }
-
-    fun update(block: ItemDetailUi.() -> ItemDetailUi) {
-        _state.value = _state.value.block()
-    }
+    fun edit(change: ItemForm.() -> ItemForm) = _state.update { it.copy(form = it.form.change()) }
 
     fun save() {
         val s = _state.value
-        if (s.saving || s.title.isBlank()) return
-        _state.value = s.copy(saving = true, error = null)
+        val item = s.item ?: return
+        if (s.saving || s.form.title.isBlank()) return
+        _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val updatedAttrs = (s.item?.attrs?.toMutableMap() ?: mutableMapOf()).also { map ->
-                    val brandVal = s.brand.trim()
-                    if (brandVal.isNotEmpty()) map["brand"] = brandVal else map.remove("brand")
+                val old = item.toForm()
+                val changes = s.form.changesSince(old).toMutableMap()
+                val brand = s.form.brand.trim()
+                if (brand != old.brand.trim()) {
+                    // attrs is replaced as a whole, so start from the server's current one.
+                    val attrs = items.refresh(itemId).attrs - "brand"
+                    changes["attrs"] = if (brand.isEmpty()) attrs else attrs + ("brand" to brand)
                 }
-                val updated = items.update(
-                    itemId,
-                    ItemPatch(
-                        title = s.title.trim().takeIf { it.isNotEmpty() },
-                        subtitle = s.subtitle.trim().ifEmpty { null },
-                        notes = s.notes.trim().ifEmpty { null },
-                        condition = s.condition.trim().ifEmpty { null },
-                        quantity = s.quantity.toIntOrNull(),
-                        purchase_price = s.purchasePrice.toDoubleOrNull(),
-                        current_value = s.currentValue.toDoubleOrNull(),
-                        currency = s.currency.trim().ifEmpty { null },
-                        location_id = s.locationId.ifBlank { null },
-                        attrs = updatedAttrs.ifEmpty { null },
-                    ),
-                )
-                _state.value = _state.value.copy(item = updated, saving = false, editing = false)
+                if (changes.isNotEmpty()) show(items.updateFields(itemId, changes))
+                _state.update { it.copy(saving = false, editing = false) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                _state.value = _state.value.copy(saving = false, error = t.message)
+                _state.update { it.copy(saving = false, error = t.toUiError()) }
             }
         }
     }
@@ -233,6 +229,15 @@ fun ItemDetailScreen(
 ) {
     val s by vm.state.collectAsState()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    // The edit sheet covers the snackbar, so it shows the error itself.
+    val errorText = s.error?.takeIf { !s.editing }?.changeText()
+    LaunchedEffect(errorText) {
+        if (errorText != null) {
+            snackbarHostState.showSnackbar(errorText)
+            vm.clearError()
+        }
+    }
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -244,6 +249,7 @@ fun ItemDetailScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(s.item?.title ?: stringResource(R.string.item_default_title)) },
@@ -259,16 +265,13 @@ fun ItemDetailScreen(
             s.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            s.error != null && s.item == null -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(s.error!!, color = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = vm::load) { Text(stringResource(R.string.retry)) }
+            s.item == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                s.loadError?.let { LoadErrorMessage(it, onRetry = vm::load) }
             }
-            else -> DetailView(s, vm, onAddPhoto = { galleryLauncher.launch("image/*") }, Modifier.padding(padding))
+            else -> Column(Modifier.padding(padding)) {
+                OfflineBanner()
+                DetailView(s, vm, onAddPhoto = { galleryLauncher.launch("image/*") })
+            }
         }
 
         // Full-screen photo viewer
@@ -552,7 +555,10 @@ private fun EditItemSheet(
         out
     }
     val noLocation = stringResource(R.string.no_location)
-    val selectedName = flat.firstOrNull { it.second.id == s.locationId }?.second?.name ?: noLocation
+    val selectedName = flat.firstOrNull { it.second.id == s.form.locationId }?.second?.name
+        // The collection's locations may not be on the phone, but the item knows the name of its own.
+        ?: s.item?.takeIf { it.location_id == s.form.locationId }?.location_path?.lastOrNull()
+        ?: noLocation
 
     ModalBottomSheet(
         onDismissRequest = onBack,
@@ -571,37 +577,35 @@ private fun EditItemSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 4.dp),
             )
-            s.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
+            if (s.error == null) OfflineBanner() else ChangeError(s.error)
             OutlinedTextField(
-                value = s.brand,
-                onValueChange = { vm.update { copy(brand = it) } },
+                value = s.form.brand,
+                onValueChange = { vm.edit { copy(brand = it) } },
                 label = { Text(stringResource(R.string.brand_optional)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                value = s.title,
-                onValueChange = { vm.update { copy(title = it) } },
+                value = s.form.title,
+                onValueChange = { vm.edit { copy(title = it) } },
                 label = { Text(stringResource(R.string.title_required)) },
-                isError = s.title.isBlank(),
+                isError = s.form.title.isBlank(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             val isMediaCategory = s.item?.category_slug?.split('.')?.firstOrNull() in setOf("music", "books", "movies", "games")
             if (isMediaCategory) {
                 OutlinedTextField(
-                    value = s.subtitle,
-                    onValueChange = { vm.update { copy(subtitle = it) } },
+                    value = s.form.subtitle,
+                    onValueChange = { vm.edit { copy(subtitle = it) } },
                     label = { Text(stringResource(R.string.subtitle)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             OutlinedTextField(
-                value = s.notes,
-                onValueChange = { vm.update { copy(notes = it) } },
+                value = s.form.notes,
+                onValueChange = { vm.edit { copy(notes = it) } },
                 label = { Text(stringResource(R.string.notes)) },
                 minLines = 2,
                 maxLines = 4,
@@ -609,15 +613,15 @@ private fun EditItemSheet(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = s.condition,
-                    onValueChange = { vm.update { copy(condition = it) } },
+                    value = s.form.condition,
+                    onValueChange = { vm.edit { copy(condition = it) } },
                     label = { Text(stringResource(R.string.condition)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
-                    value = s.quantity,
-                    onValueChange = { vm.update { copy(quantity = it.filter { c -> c.isDigit() }) } },
+                    value = s.form.quantity,
+                    onValueChange = { vm.edit { copy(quantity = it.filter { c -> c.isDigit() }) } },
                     label = { Text(stringResource(R.string.qty)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -637,28 +641,28 @@ private fun EditItemSheet(
                 ) {
                     DropdownMenuItem(
                         text = { Text(noLocation) },
-                        onClick = { vm.update { copy(locationId = "") }; locationMenuOpen = false },
+                        onClick = { vm.edit { copy(locationId = "") }; locationMenuOpen = false },
                     )
                     flat.forEach { (depth, loc) ->
                         DropdownMenuItem(
                             text = { Text("${"  ".repeat(depth)}${loc.name}") },
-                            onClick = { vm.update { copy(locationId = loc.id) }; locationMenuOpen = false },
+                            onClick = { vm.edit { copy(locationId = loc.id) }; locationMenuOpen = false },
                         )
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = s.purchasePrice,
-                    onValueChange = { vm.update { copy(purchasePrice = it) } },
+                    value = s.form.purchasePrice,
+                    onValueChange = { vm.edit { copy(purchasePrice = it) } },
                     label = { Text(stringResource(R.string.purchase_price)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
-                    value = s.currentValue,
-                    onValueChange = { vm.update { copy(currentValue = it) } },
+                    value = s.form.currentValue,
+                    onValueChange = { vm.edit { copy(currentValue = it) } },
                     label = { Text(stringResource(R.string.current_value)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -666,8 +670,8 @@ private fun EditItemSheet(
                 )
             }
             OutlinedTextField(
-                value = s.currency,
-                onValueChange = { vm.update { copy(currency = it.take(3).uppercase()) } },
+                value = s.form.currency,
+                onValueChange = { vm.edit { copy(currency = it.take(3).uppercase()) } },
                 label = { Text(stringResource(R.string.currency_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -678,7 +682,7 @@ private fun EditItemSheet(
             ) {
                 Button(
                     onClick = vm::save,
-                    enabled = !s.saving && s.title.isNotBlank(),
+                    enabled = !s.saving && s.form.title.isNotBlank(),
                     modifier = Modifier.weight(1f),
                 ) {
                     if (s.saving) {

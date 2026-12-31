@@ -2,13 +2,16 @@ package io.github.bradbrownjr.tangible.data.sync
 
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.Moshi
+import io.github.bradbrownjr.tangible.data.auth.Account
 import io.github.bradbrownjr.tangible.data.local.PendingMutationDao
 import io.github.bradbrownjr.tangible.data.local.PendingMutationEntity
+import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.remote.ChoreCreateDto
 import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
 import io.github.bradbrownjr.tangible.data.remote.RestockRequest
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
+import io.github.bradbrownjr.tangible.data.repo.SavedCopy
 import retrofit2.HttpException
 import java.io.IOException
 import java.time.Instant
@@ -26,10 +29,12 @@ import javax.inject.Inject
 class MutationDrainer @Inject constructor(
     private val api: TangibleApi,
     private val dao: PendingMutationDao,
+    private val shoppingFeed: ShoppingFeedItemDao,
+    private val copy: SavedCopy,
     private val moshi: Moshi,
 ) {
     /** Returns false when something is left that should be tried again later. */
-    suspend fun drain(account: String?): Boolean {
+    suspend fun drain(account: Account?): Boolean {
         var allSent = true
         for (mutation in dao.getWaiting()) {
             val payload = mutation.payload(moshi)
@@ -62,6 +67,8 @@ class MutationDrainer @Inject constructor(
             } catch (e: JsonDataException) {
                 // The server accepted the change; only its reply was unexpected.
             }
+            // The saved list first, or the entry would be back on it for a moment.
+            payload?.shoppingEntryId()?.let { entry -> copy.change({}) { shoppingFeed.delete(entry) } }
             dao.delete(mutation.id)
         }
         return allSent

@@ -1,12 +1,20 @@
 package io.github.bradbrownjr.tangible.data.repo
 
 import com.squareup.moshi.Moshi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import io.github.bradbrownjr.tangible.data.local.CategoryDao
 import io.github.bradbrownjr.tangible.data.local.CollectionDao
 import io.github.bradbrownjr.tangible.data.local.ItemDao
 import io.github.bradbrownjr.tangible.data.local.LocationDao
+import io.github.bradbrownjr.tangible.data.local.SavedReplies
 import io.github.bradbrownjr.tangible.data.local.ShoppingFeedItemDao
 import io.github.bradbrownjr.tangible.data.local.flattenToEntities
 import io.github.bradbrownjr.tangible.data.local.toDto
@@ -16,6 +24,7 @@ import io.github.bradbrownjr.tangible.data.remote.CategoryDto
 import io.github.bradbrownjr.tangible.data.remote.PurchaseRequest
 import io.github.bradbrownjr.tangible.data.sync.MutationQueue
 import io.github.bradbrownjr.tangible.data.sync.PendingPayload
+import io.github.bradbrownjr.tangible.data.sync.depletedEntryId
 import io.github.bradbrownjr.tangible.data.remote.ContactDto
 import io.github.bradbrownjr.tangible.data.remote.CollectionCreate
 import io.github.bradbrownjr.tangible.data.remote.CollectionDto
@@ -38,7 +47,8 @@ import io.github.bradbrownjr.tangible.data.remote.RestockRequest
 import io.github.bradbrownjr.tangible.data.remote.TagDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingItemCreateRequest
-import io.github.bradbrownjr.tangible.data.remote.ShoppingItemReadDto
+import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
+import io.github.bradbrownjr.tangible.data.remote.tangibleDetail
 import io.github.bradbrownjr.tangible.data.remote.ShoppingStoreDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingAisleDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingStoreCreate
@@ -48,89 +58,64 @@ import io.github.bradbrownjr.tangible.data.remote.ShoppingAislePatch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Offline-first collection repository.
+/*
+ * Reading works the same in every repository: `observe...()` gives what is saved
+ * on the phone, now and after every change, and `refresh...()` replaces that with
+ * the server's current data or throws. Screens show the first and call the second.
+ * Both kinds of write, after a refresh and after a change, go through [SavedCopy].
  */
+
 @Singleton
 class CollectionRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: CollectionDao,
+    private val moshi: Moshi,
+    private val copy: SavedCopy,
 ) {
     fun observe(): Flow<List<CollectionDto>> =
-        dao.observeAll().map { rows -> rows.map { it.toDto() } }
+        dao.observeAll().map { rows -> rows.map { it.toDto() } }.distinctUntilChanged()
 
-    fun observeOne(id: String): Flow<CollectionDto?> =
-        dao.observe(id).map { it?.toDto() }
+    suspend fun refresh(): List<CollectionDto> =
+        copy.refresh(api::listCollections) { remote -> dao.replaceAll(remote.map { it.toEntity() }) }
 
-    suspend fun list(): List<CollectionDto> {
-        val remote = api.listCollections()
-        dao.upsertAll(remote.map { it.toEntity() })
-        dao.deleteMissing(remote.map { it.id })
-        return remote
-    }
-
-    suspend fun get(id: String): CollectionDto {
-        val cached = dao.get(id)
-        return try {
-            val fresh = api.getCollection(id)
-            dao.upsertAll(listOf(fresh.toEntity()))
-            fresh
-        } catch (t: Throwable) {
-            cached?.toDto() ?: throw t
-        }
-    }
+    private suspend fun save(collection: CollectionDto) = dao.upsertAll(listOf(collection.toEntity()))
 
     suspend fun create(
         name: String,
         description: String? = null,
         defaultCategorySlug: String? = null,
     ): CollectionDto {
-        val created = api.createCollection(
-            CollectionCreate(
-                name = name,
-                description = description,
-                default_category_slug = defaultCategorySlug,
-            )
+        val new = CollectionCreate(
+            name = name,
+            description = description,
+            default_category_slug = defaultCategorySlug,
         )
-        dao.upsertAll(listOf(created.toEntity()))
-        return created
+        return copy.change({ api.createCollection(new) }, ::save)
     }
 
-    suspend fun update(id: String, patch: io.github.bradbrownjr.tangible.data.remote.CollectionPatch): CollectionDto {
-        val updated = api.patchCollection(id, patch)
-        dao.upsertAll(listOf(updated.toEntity()))
-        return updated
-    }
+    /** Sends only [fields], where null empties a field. */
+    suspend fun updateFields(id: String, fields: Map<String, Any?>): CollectionDto =
+        copy.change({ api.patchCollection(id, moshi.fieldsBody(fields)) }, ::save)
 
-    suspend fun delete(id: String) {
-        api.deleteCollection(id)
-        dao.deleteById(id)
-    }
+    suspend fun delete(id: String) = copy.change({ api.deleteCollection(id) }) { dao.delete(id) }
 }
 
 @Singleton
 class CategoryRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: CategoryDao,
+    private val copy: SavedCopy,
 ) {
     fun observe(): Flow<List<CategoryDto>> =
-        dao.observeAll().map { rows -> rows.map { it.toDto() } }
+        dao.observeAll().map { rows -> rows.map { it.toDto() } }.distinctUntilChanged()
 
-    suspend fun load(): List<CategoryDto> {
-        return try {
-            val remote = api.listCategories()
-            dao.upsertAll(remote.map { it.toEntity() })
-            remote
-        } catch (t: Throwable) {
-            // Fall back to cached values if offline.
-            dao.getAll().map { it.toDto() }.ifEmpty { throw t }
-        }
-    }
+    suspend fun refresh() =
+        copy.refresh(api::listCategories) { remote -> dao.replaceAll(remote.map { it.toEntity() }) }
 }
 
 @Singleton
@@ -138,32 +123,40 @@ class ItemRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: ItemDao,
     private val moshi: Moshi,
+    private val copy: SavedCopy,
 ) {
     suspend fun listTags(): List<TagDto> = api.listTags()
 
     suspend fun listContacts(): List<ContactDto> = api.listContacts()
 
-    fun observe(collectionId: String): Flow<List<ItemDto>> =
-        dao.observeForCollection(collectionId).map { rows -> rows.map { it.toDto(moshi) } }
+    /** Items that are not archived, by collection id. */
+    fun observeByCollection(): Flow<Map<String, List<ItemDto>>> =
+        dao.observeActive().conflate()
+            .map { rows -> rows.map { it.toDto(moshi) }.groupBy { it.collection_id } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
-    suspend fun list(
-        collectionId: String,
-        search: String? = null,
-        categorySubtree: String? = null,
-    ): List<ItemDto> {
-        val remote = api.listItems(
-            collectionId = collectionId,
-            search = search?.takeIf { it.isNotBlank() },
-            categorySubtree = categorySubtree,
+    fun observe(id: String): Flow<ItemDto?> =
+        dao.observe(id).map { it?.toDto(moshi) }.distinctUntilChanged()
+
+    suspend fun refreshAll(collectionIds: List<String>) =
+        refreshEach(collectionIds.map { id -> { refreshIn(id) } })
+
+    suspend fun refreshIn(collectionId: String) = withContext(Dispatchers.Default) {
+        copy.refresh(
+            read = {
+                val rows = mutableListOf<ItemDto>()
+                do {
+                    val page = api.listItems(collectionId, limit = PAGE_SIZE, offset = rows.size)
+                    rows += page
+                } while (page.size == PAGE_SIZE)
+                rows.map { it.toEntity(moshi) }
+            },
+            save = { dao.replaceIn(collectionId, it) },
         )
-        // Only mirror unfiltered results into the cache so filters don't
-        // delete entries that simply didn't match the current query.
-        if (search.isNullOrBlank() && categorySubtree == null) {
-            dao.upsertAll(remote.map { it.toEntity(moshi) })
-            dao.deleteMissingIn(collectionId, remote.map { it.id })
-        }
-        return remote
     }
+
+    private suspend fun save(item: ItemDto) = dao.upsertAll(listOf(item.toEntity(moshi)))
 
     suspend fun create(
         collectionId: String,
@@ -174,32 +167,37 @@ class ItemRepository @Inject constructor(
         attrs: Map<String, Any?> = emptyMap(),
         templateId: String? = null,
     ): ItemDto {
-        val created = api.createItem(
-            ItemCreate(
-                collection_id = collectionId,
-                category = categorySlug,
-                title = title,
-                subtitle = subtitle,
-                identifiers = identifiers,
-                attrs = attrs,
-                template_id = templateId,
-            ),
+        val new = ItemCreate(
+            collection_id = collectionId,
+            category = categorySlug,
+            title = title,
+            subtitle = subtitle,
+            identifiers = identifiers,
+            attrs = attrs,
+            template_id = templateId,
         )
-        dao.upsertAll(listOf(created.toEntity(moshi)))
-        return created
+        return copy.change({ api.createItem(new) }, ::save)
     }
 
-    suspend fun get(id: String): ItemDto {
-        val fresh = api.getItem(id)
-        dao.upsertAll(listOf(fresh.toEntity(moshi)))
-        return fresh
-    }
+    suspend fun refresh(id: String): ItemDto = copy.refresh<Result<ItemDto>>(
+        read = {
+            try {
+                Result.success(api.getItem(id))
+            } catch (e: HttpException) {
+                // Deleted or no longer shared. A proxy's own 404 page says nothing about the item.
+                if (e.code() !in setOf(403, 404) || e.tangibleDetail(moshi) == null) throw e
+                Result.failure(e)
+            }
+        },
+        save = { answer -> answer.fold({ save(it) }, { dao.delete(id) }) },
+    ).getOrThrow()
 
-    suspend fun update(id: String, patch: io.github.bradbrownjr.tangible.data.remote.ItemPatch): ItemDto {
-        val updated = api.patchItem(id, patch)
-        dao.upsertAll(listOf(updated.toEntity(moshi)))
-        return updated
-    }
+    /** Sends only [fields], where null empties a field. */
+    suspend fun updateFields(id: String, fields: Map<String, Any?>): ItemDto =
+        copy.change({ api.patchItemFields(id, moshi.fieldsBody(fields)) }, ::save)
+
+    suspend fun update(id: String, patch: io.github.bradbrownjr.tangible.data.remote.ItemPatch): ItemDto =
+        copy.change({ api.patchItem(id, patch) }, ::save)
 
     suspend fun update(id: String, depleted: Boolean? = null): ItemDto {
         val patch = ItemPatch(depleted = depleted)
@@ -210,17 +208,14 @@ class ItemRepository @Inject constructor(
         return api.getShoppingList()
     }
 
-    suspend fun search(
-        q: String,
-        field: String? = null,
-        includeArchived: Boolean? = null,
-        limit: Int? = null,
-    ): List<ItemDto> = api.searchItems(
-        q = q,
-        field = field,
-        includeArchived = includeArchived,
-        limit = limit,
-    )
+    suspend fun search(q: String, field: String, includeArchived: Boolean, limit: Int): List<ItemDto> =
+        api.searchItems(q = q, field = field, includeArchived = includeArchived, limit = limit)
+
+    /** [search] among the items saved on the phone. */
+    suspend fun searchSaved(q: String, field: String, includeArchived: Boolean, limit: Int): List<ItemDto> =
+        withContext(Dispatchers.Default) {
+            searchItems(dao.getAll().map { it.toDto(moshi) }, q, field, includeArchived, limit)
+        }
 
     suspend fun restock(itemId: String, quantity: Int = 1, useByDate: String? = null) {
         api.restockItem(
@@ -234,10 +229,7 @@ class ItemRepository @Inject constructor(
         )
     }
 
-    suspend fun delete(id: String) {
-        api.deleteItem(id)
-        dao.delete(id)
-    }
+    suspend fun delete(id: String) = copy.change({ api.deleteItem(id) }) { dao.delete(id) }
 
     suspend fun bulkPatch(
         collectionId: String,
@@ -317,33 +309,38 @@ class ItemRepository @Inject constructor(
 @Singleton
 class PhotoRepository @Inject constructor(
     private val api: TangibleApi,
+    private val saved: SavedReplies,
+    private val copy: SavedCopy,
 ) {
-    suspend fun list(itemId: String): List<PhotoDto> = api.listPhotos(itemId)
+    fun observe(itemId: String): Flow<List<PhotoDto>> = saved.observe(key(itemId), PhotoDto::class.java)
 
-    suspend fun delete(photoId: String) = api.deletePhoto(photoId)
+    suspend fun refresh(itemId: String) =
+        copy.refresh({ api.listPhotos(itemId) }) { saved.save(key(itemId), PhotoDto::class.java, it) }
+
+    suspend fun delete(itemId: String, photoId: String) = copy.change({ api.deletePhoto(photoId) }) {
+        saved.update(key(itemId), PhotoDto::class.java) { photos -> photos.filter { it.id != photoId } }
+    }
 
     suspend fun upload(itemId: String, bytes: ByteArray, mimeType: String): List<PhotoDto> {
         val body = bytes.toRequestBody(mimeType.toMediaType())
         val part = MultipartBody.Part.createFormData("files", "photo.jpg", body)
-        return api.uploadPhotos(itemId, part)
+        return copy.change({ api.uploadPhotos(itemId, part) })
     }
+
+    private fun key(itemId: String) = "photos:$itemId"
 }
 
 @Singleton
 class LocationRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: LocationDao,
+    private val copy: SavedCopy,
 ) {
     fun observeTree(collectionId: String): Flow<List<LocationDto>> =
-        dao.observeForCollection(collectionId).map { rows -> rows.toTreeDtos() }
+        dao.observeForCollection(collectionId).map { rows -> rows.toTreeDtos() }.distinctUntilChanged()
 
-    suspend fun listTree(collectionId: String): List<LocationDto> {
-        val remote = api.listLocations(collectionId)
-        val flat = remote.flattenToEntities()
-        dao.upsertAll(flat)
-        dao.deleteMissingIn(collectionId, flat.map { it.id })
-        return remote
-    }
+    suspend fun refresh(collectionId: String) =
+        copy.refresh({ api.listLocations(collectionId) }) { dao.replaceIn(collectionId, it.flattenToEntities()) }
 
     suspend fun create(
         collectionId: String,
@@ -352,16 +349,15 @@ class LocationRepository @Inject constructor(
         parentId: String? = null,
         notes: String? = null,
     ): LocationDto {
-        val created = api.createLocation(
-            LocationCreate(
-                collection_id = collectionId,
-                name = name,
-                kind = kind,
-                parent_id = parentId,
-                notes = notes,
-            ),
+        val new = LocationCreate(
+            collection_id = collectionId,
+            name = name,
+            kind = kind,
+            parent_id = parentId,
+            notes = notes,
         )
-        listTree(collectionId)
+        val created = copy.change({ api.createLocation(new) })
+        refresh(collectionId)
         return created
     }
 
@@ -373,30 +369,34 @@ class LocationRepository @Inject constructor(
         parentId: String? = null,
         notes: String? = null,
     ): LocationDto {
-        val updated = api.patchLocation(
-            id,
-            LocationPatch(name = name, kind = kind, parent_id = parentId, notes = notes),
-        )
-        listTree(collectionId)
+        val patch = LocationPatch(name = name, kind = kind, parent_id = parentId, notes = notes)
+        val updated = copy.change({ api.patchLocation(id, patch) })
+        refresh(collectionId)
         return updated
     }
 
     suspend fun delete(id: String, collectionId: String) {
-        api.deleteLocation(id)
-        dao.delete(id)
-        listTree(collectionId)
+        copy.change({ api.deleteLocation(id) })
+        refresh(collectionId)
     }
 }
 
 @Singleton
 class BundleRepository @Inject constructor(
     private val api: TangibleApi,
+    private val saved: SavedReplies,
+    private val copy: SavedCopy,
 ) {
     suspend fun listForCollection(collectionId: String): List<ManualBundleDto> =
         api.listBundles(collectionId)
 
-    suspend fun listForItem(itemId: String): List<ManualBundleDto> =
-        api.listItemBundles(itemId)
+    fun observeForItem(itemId: String): Flow<List<ManualBundleDto>> =
+        saved.observe(key(itemId), ManualBundleDto::class.java)
+
+    suspend fun refreshForItem(itemId: String) =
+        copy.refresh({ api.listItemBundles(itemId) }) { saved.save(key(itemId), ManualBundleDto::class.java, it) }
+
+    private fun key(itemId: String) = "bundles:$itemId"
 
     suspend fun get(bundleId: String): ManualBundleDto =
         api.getBundle(bundleId)
@@ -406,24 +406,39 @@ class BundleRepository @Inject constructor(
 class ShoppingRepository @Inject constructor(
     private val api: TangibleApi,
     private val dao: ShoppingFeedItemDao,
+    private val saved: SavedReplies,
     private val mutations: MutationQueue,
+    private val moshi: Moshi,
+    private val copy: SavedCopy,
 ) {
-    /**
-     * Fetch the shopping feed for [listType]. On success, writes results to
-     * the Room cache. On network failure, returns cached rows if available
-     * so the UI stays functional during a server restart.
-     */
-    suspend fun feed(listType: String? = null): List<ShoppingFeedEntryDto> {
-        val type = listType ?: "groceries"
-        return try {
-            val remote = api.getShoppingFeed(listType)
-            dao.upsertAll(remote.map { it.toEntity() })
-            dao.deleteMissingForType(type, remote.map { it.id })
-            remote
-        } catch (t: Throwable) {
-            val cached = dao.getForType(type).map { it.toDto() }
-            if (cached.isNotEmpty()) cached else throw t
-        }
+    /** Entries by list type, without the ones that are only waiting to be sent as purchased. */
+    fun observeFeeds(): Flow<Map<String, List<ShoppingFeedEntryDto>>> =
+        combine(dao.observeAll(), mutations.waitingEntryIds) { rows, waiting ->
+            rows.filter { it.id !in waiting }.groupBy({ it.listType }, { it.toDto() })
+        }.distinctUntilChanged()
+
+    /** The entries people added to a list, which the server's item search finds too. */
+    suspend fun searchSaved(q: String): List<ItemDto> = searchEntries(observeFeeds().first().values.flatten(), q)
+
+    suspend fun refreshFeed(listType: String) = copy.refresh({ api.getShoppingFeed(listType) }) { entries ->
+        dao.replaceIn(listType, entries.mapIndexed { index, entry -> entry.toEntity(listType, index) })
+    }
+
+    fun observeListTypes(): Flow<List<UserListTypeDto>> = saved.observe("list_types", UserListTypeDto::class.java)
+
+    suspend fun refreshListTypes(): List<UserListTypeDto> =
+        copy.refresh(api::listUserListTypes) { saved.save("list_types", UserListTypeDto::class.java, it) }
+
+    suspend fun deleteListType(id: String) = copy.change({ api.deleteUserListType(id) }) {
+        saved.update("list_types", UserListTypeDto::class.java) { types -> types.filter { it.id != id } }
+    }
+
+    /** Every list, with the names of the lists and the stores. */
+    suspend fun refresh() {
+        val types = refreshListTypes()
+        refreshEach(
+            types.map { type -> suspend { refreshFeed(type.slug) } } + suspend { refreshStores() },
+        )
     }
 
     suspend fun addItem(
@@ -435,8 +450,8 @@ class ShoppingRepository @Inject constructor(
         notes: String? = null,
         categorySlug: String? = null,
         listType: String = "groceries",
-    ): ShoppingItemReadDto = api.createShoppingItem(
-        ShoppingItemCreateRequest(
+    ) {
+        val new = ShoppingItemCreateRequest(
             collection_id = collectionId,
             name = name,
             quantity = quantity,
@@ -446,9 +461,20 @@ class ShoppingRepository @Inject constructor(
             category_slug = categorySlug,
             list_type = listType,
         )
-    )
+        copy.change({ api.createShoppingItem(new) })
+        refreshAfterChange { refreshFeed(listType) }
+    }
 
-    suspend fun deleteItem(id: String) = api.deleteShoppingItem(id)
+    /** Sends only [fields], where null empties a field. */
+    suspend fun updateFields(id: String, listType: String, fields: Map<String, Any?>) {
+        copy.change({ api.patchShoppingItem(id, moshi.fieldsBody(fields)) })
+        refreshAfterChange { refreshFeed(listType) }
+    }
+
+    suspend fun deleteItem(id: String) = copy.change({ api.deleteShoppingItem(id) }) { dao.delete(id) }
+
+    /** Takes an out-of-stock item's entry off the saved lists, once the item is in stock again. */
+    suspend fun forgetDepletedItem(itemId: String) = copy.change({}) { dao.delete(depletedEntryId(itemId)) }
 
     /**
      * Mark a shopping-list entry purchased. Sends the Idempotency-Key so
@@ -457,15 +483,9 @@ class ShoppingRepository @Inject constructor(
      * [name] is only for telling the user if the server refuses it then.
      */
     suspend fun purchaseItem(id: String, name: String) {
-        val key = UUID.randomUUID().toString()
-        try {
-            api.purchaseShoppingItem(
-                id,
-                PurchaseRequest(purchased_at = java.time.OffsetDateTime.now().toString()),
-                idempotencyKey = key,
-            )
-        } catch (e: IOException) {
-            mutations.add(key, "PURCHASE_SHOPPING_ITEM", PendingPayload(entry_id = id, name = name))
+        val purchase = PurchaseRequest(purchased_at = java.time.OffsetDateTime.now().toString())
+        mutations.sendOrQueue("PURCHASE_SHOPPING_ITEM", PendingPayload(entry_id = id, name = name)) { key ->
+            copy.change({ api.purchaseShoppingItem(id, purchase, idempotencyKey = key) }) { dao.delete(id) }
         }
     }
 
@@ -480,36 +500,37 @@ class ShoppingRepository @Inject constructor(
      * the mutation for later replay by MutationDrainerWorker.
      */
     suspend fun restockDepletedItem(itemId: String, name: String, quantity: Int) {
-        val key = UUID.randomUUID().toString()
-        try {
-            api.restockItem(
-                itemId,
-                RestockRequest(
-                    quantity = quantity,
-                    purchased_at = java.time.OffsetDateTime.now().toString(),
-                    mark_in_stock = true,
-                ),
-                idempotencyKey = key,
-            )
-        } catch (e: IOException) {
-            mutations.add(
-                key,
-                "RESTOCK_DEPLETED_ITEM",
-                PendingPayload(item_id = itemId, name = name, quantity = quantity),
-            )
+        val restock = RestockRequest(
+            quantity = quantity,
+            purchased_at = java.time.OffsetDateTime.now().toString(),
+            mark_in_stock = true,
+        )
+        val payload = PendingPayload(item_id = itemId, name = name, quantity = quantity)
+        mutations.sendOrQueue("RESTOCK_DEPLETED_ITEM", payload) { key ->
+            copy.change({ api.restockItem(itemId, restock, idempotencyKey = key) }) {
+                dao.delete(depletedEntryId(itemId))
+            }
         }
     }
 
     // Stores
-    suspend fun listStores(): List<ShoppingStoreDto> = api.listShoppingStores()
+    fun observeStores(): Flow<List<ShoppingStoreDto>> = saved.observe("stores", ShoppingStoreDto::class.java)
+
+    suspend fun refreshStores() =
+        copy.refresh(api::listShoppingStores) { saved.save("stores", ShoppingStoreDto::class.java, it) }
+
+    private suspend fun updateSavedStores(change: (List<ShoppingStoreDto>) -> List<ShoppingStoreDto>) =
+        saved.update("stores", ShoppingStoreDto::class.java, change)
 
     suspend fun createStore(name: String): ShoppingStoreDto =
-        api.createShoppingStore(ShoppingStoreCreate(name))
+        copy.change({ api.createShoppingStore(ShoppingStoreCreate(name)) }) { new -> updateSavedStores { stores -> stores.filter { it.id != new.id } + new } }
 
     suspend fun updateStore(id: String, name: String): ShoppingStoreDto =
-        api.updateShoppingStore(id, ShoppingStorePatch(name))
+        copy.change({ api.updateShoppingStore(id, ShoppingStorePatch(name)) })
 
-    suspend fun deleteStore(id: String) = api.deleteShoppingStore(id)
+    suspend fun deleteStore(id: String) = copy.change({ api.deleteShoppingStore(id) }) {
+        updateSavedStores { stores -> stores.filter { it.id != id } }
+    }
 
     // Aisles
     suspend fun listAisles(storeId: String): List<ShoppingAisleDto> =
@@ -520,10 +541,10 @@ class ShoppingRepository @Inject constructor(
         name: String,
         position: Int = 0,
         categorySlugs: List<String> = emptyList(),
-    ): ShoppingAisleDto = api.createShoppingAisle(
-        storeId,
-        ShoppingAisleCreate(name = name, position = position, category_slugs = categorySlugs),
-    )
+    ): ShoppingAisleDto {
+        val new = ShoppingAisleCreate(name = name, position = position, category_slugs = categorySlugs)
+        return copy.change({ api.createShoppingAisle(storeId, new) })
+    }
 
     suspend fun updateAisle(
         storeId: String,
@@ -531,15 +552,32 @@ class ShoppingRepository @Inject constructor(
         name: String? = null,
         position: Int? = null,
         categorySlugs: List<String>? = null,
-    ): ShoppingAisleDto = api.updateShoppingAisle(
-        storeId,
-        aisleId,
-        ShoppingAislePatch(name = name, position = position, category_slugs = categorySlugs),
-    )
+    ): ShoppingAisleDto {
+        val patch = ShoppingAislePatch(name = name, position = position, category_slugs = categorySlugs)
+        return copy.change({ api.updateShoppingAisle(storeId, aisleId, patch) })
+    }
 
     suspend fun deleteAisle(storeId: String, aisleId: String) =
-        api.deleteShoppingAisle(storeId, aisleId)
+        copy.change({ api.deleteShoppingAisle(storeId, aisleId) }) {
+            updateSavedStores { stores ->
+                stores.map { store ->
+                    if (store.id != storeId) store
+                    else store.copy(aisles = store.aisles.filter { it.id != aisleId })
+                }
+            }
+        }
 
     suspend fun reorderAisles(storeId: String, aisleIds: List<String>) =
-        api.reorderShoppingAisles(storeId, aisleIds)
+        copy.change({ api.reorderShoppingAisles(storeId, aisleIds) })
+}
+
+private const val PAGE_SIZE = 500 // the most the server gives at once
+
+/** The change itself worked, so a failure to read the result back is not reported. */
+private suspend fun refreshAfterChange(refresh: suspend () -> Unit) {
+    try {
+        refresh()
+    } catch (_: IOException) {
+    } catch (_: HttpException) {
+    }
 }

@@ -1,6 +1,7 @@
 package io.github.bradbrownjr.tangible.data.remote
 
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -45,7 +46,7 @@ interface TangibleApi {
     suspend fun getTemplates(@Path("id") collectionId: String): List<ItemTemplateDto>
 
     @PATCH("collections/{id}")
-    suspend fun patchCollection(@Path("id") id: String, @Body body: CollectionPatch): CollectionDto
+    suspend fun patchCollection(@Path("id") id: String, @Body fields: RequestBody): CollectionDto
 
     @DELETE("collections/{id}")
     suspend fun deleteCollection(@Path("id") id: String)
@@ -80,8 +81,8 @@ interface TangibleApi {
     @GET("items")
     suspend fun listItems(
         @Query("collection_id") collectionId: String,
-        @Query("search") search: String? = null,
-        @Query("category_subtree") categorySubtree: String? = null,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int,
     ): List<ItemDto>
 
     @POST("items")
@@ -89,6 +90,10 @@ interface TangibleApi {
 
     @PATCH("items/{id}")
     suspend fun patchItem(@Path("id") id: String, @Body body: ItemPatch): ItemDto
+
+    /** For JSON with explicit nulls, which [ItemPatch] cannot express. */
+    @PATCH("items/{id}")
+    suspend fun patchItemFields(@Path("id") id: String, @Body body: RequestBody): ItemDto
 
     @GET("items/{id}")
     suspend fun getItem(@Path("id") id: String): ItemDto
@@ -134,7 +139,7 @@ interface TangibleApi {
     suspend fun createShoppingItem(@Body body: ShoppingItemCreateRequest): ShoppingItemReadDto
 
     @PATCH("lists/{id}")
-    suspend fun patchShoppingItem(@Path("id") id: String, @Body body: ShoppingItemPatchRequest): ShoppingItemReadDto
+    suspend fun patchShoppingItem(@Path("id") id: String, @Body fields: RequestBody): ShoppingItemReadDto
 
     @DELETE("lists/{id}")
     suspend fun deleteShoppingItem(@Path("id") id: String)

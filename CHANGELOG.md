@@ -4,6 +4,46 @@ All notable changes to **Tangible** are documented here.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-31
+
+### Added
+- Android: your collections, items, shopping lists and stores now open when your
+  server can't be reached. Before, most screens showed an error. A banner tells
+  you when you are looking at the copy saved on the phone.
+- Android: the search on the Home tab works offline, except for tags and the text
+  of attached files. Photos you opened before are shown too.
+- Android: the app also notices when the phone is online but your server is not
+  answering, for example when you are away from a server that only works at home.
+
+### Changed
+- Android: if adding or editing something fails, the app says so and keeps what
+  you typed, so you can try again. Before, some failures showed no message.
+- Android: signing out now deletes the copy of your data from the phone. Changes
+  that are still waiting to be sent are kept for your next sign-in.
+- Android: editing an item, a list entry or a collection sends only the fields you
+  changed, so it no longer overwrites changes made elsewhere to other fields.
+
+### Fixed
+- Android: collections with more than 100 items showed only the first 100.
+- Android: clearing a field of an item, a list entry or a collection, such as its
+  notes, now saves. Before, the old value came back.
+- Android: the buttons to edit and delete a collection never appeared. The owner
+  now sees them. This also needs the server to be updated.
+- Android: an entry you marked purchased offline came back on the list when the
+  list was reloaded before the change was sent.
+- Android: after someone else signed in on the same phone, the previous account's
+  saved data stayed on it.
+- Android: changes waiting to be sent could go to another server if you signed in
+  there with the same username. This applies after you sign in again.
+- Android: tapping an item's NFC tag while signed out now waits until you sign in.
+- Android: changes waiting to be sent were sometimes not sent right after signing
+  in, only at the next change of connection.
+- Android: adding an item from the Home search while offline crashed the app.
+- Android: the app could crash when it started while you were signed out, or when
+  an NFC tag opened it.
+- Android: checking off an entry while a reverse proxy reported the server as down
+  failed. It is now sent later, as it is without a connection.
+
 ## [0.25.99] — 2026-12-30
 
 ### Added

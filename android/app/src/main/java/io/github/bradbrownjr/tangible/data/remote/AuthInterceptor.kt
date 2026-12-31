@@ -21,8 +21,9 @@ class AuthInterceptor(private val session: SessionStore) : Interceptor {
         val response = chain.proceed(out)
         // An expired or invalid token produces a 401. Clear the stored token so
         // RootViewModel.loggedIn emits false and TangibleApp re-routes to Login.
+        // Not when somebody else has signed in since this request was sent.
         if (response.code == 401) {
-            runBlocking { session.clear() }
+            runBlocking { if (session.token.firstOrNull() == token) session.clear() }
         }
         return response
     }

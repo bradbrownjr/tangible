@@ -28,64 +28,94 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.ShoppingAisleDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingStoreDto
 import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.changeText
+import io.github.bradbrownjr.tangible.ui.toUiError
 import io.github.bradbrownjr.tangible.R
 import javax.inject.Inject
 
 data class ShoppingStoreListUi(
     val stores: List<ShoppingStoreDto> = emptyList(),
     val loading: Boolean = false,
-    val error: String? = null,
+    /** Why the last refresh failed. Only matters where nothing is saved. */
+    val loadError: UiError? = null,
+    /** Why the last change failed. */
+    val error: UiError? = null,
 )
 
 @HiltViewModel
 class ShoppingStoreListViewModel @Inject constructor(
     private val shoppingRepo: ShoppingRepository,
+    serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ShoppingStoreListUi())
     val state: StateFlow<ShoppingStoreListUi> = _state.asStateFlow()
 
-    init { load() }
+    init {
+        viewModelScope.launch {
+            shoppingRepo.observeStores().collect { stores -> _state.update { it.copy(stores = stores) } }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { load() } }
+        load()
+    }
 
     fun load() {
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.update { it.copy(loading = true, loadError = null) }
         viewModelScope.launch {
-            try {
-                val stores = shoppingRepo.listStores()
-                _state.value = _state.value.copy(stores = stores, loading = false)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(loading = false, error = t.message)
-            }
+            val failure = failureOf { shoppingRepo.refreshStores() }
+            _state.update { it.copy(loading = false, loadError = failure) }
         }
     }
 
-    fun createStore(name: String) {
+    fun createStore(name: String) = change { shoppingRepo.createStore(name) }
+
+    fun deleteStore(id: String) = change { shoppingRepo.deleteStore(id) }
+
+    private fun change(send: suspend () -> Unit) {
         viewModelScope.launch {
-            try {
-                shoppingRepo.createStore(name)
-                load()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+            val failure = failureOf(send)
+            _state.update { it.copy(error = failure) }
+            if (failure == null) load()
         }
     }
 
-    fun deleteStore(id: String) {
-        viewModelScope.launch {
-            try {
-                shoppingRepo.deleteStore(id)
-                _state.value = _state.value.copy(stores = _state.value.stores.filter { it.id != id })
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+    fun clearError() = _state.update { it.copy(error = null) }
+}
+
+private suspend fun failureOf(send: suspend () -> Unit): UiError? = try {
+    send()
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (t: Throwable) {
+    t.toUiError()
+}
+
+/** Shows why a change failed, then forgets it. */
+@Composable
+private fun rememberErrorSnackbar(error: UiError?, onShown: () -> Unit): SnackbarHostState {
+    val hostState = remember { SnackbarHostState() }
+    val text = error?.changeText()
+    LaunchedEffect(text) {
+        if (text != null) {
+            hostState.showSnackbar(text)
+            onShown()
         }
     }
+    return hostState
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,7 +130,10 @@ fun ShoppingStoreListScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var confirmDeleteStore by remember { mutableStateOf<ShoppingStoreDto?>(null) }
 
+    val snackbarHostState = rememberErrorSnackbar(ui.error, viewModel::clearError)
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -122,14 +155,17 @@ fun ShoppingStoreListScreen(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {}
+                OfflineBanner()
             }
         },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                ui.loading -> {
+                ui.stores.isEmpty() && ui.loading -> {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
+                ui.stores.isEmpty() && ui.loadError != null ->
+                    LoadErrorMessage(ui.loadError!!, onRetry = viewModel::load, Modifier.align(Alignment.Center))
                 else -> {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
@@ -149,11 +185,6 @@ fun ShoppingStoreListScreen(
                             NewStoreCard(onClick = { showCreateDialog = true })
                         }
                     }
-                }
-            }
-            if (ui.error != null) {
-                Snackbar(modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
-                    Text(ui.error!!)
                 }
             }
         }
@@ -256,103 +287,68 @@ private fun NewStoreCard(onClick: () -> Unit) {
 data class ShoppingAisleEditorUi(
     val store: ShoppingStoreDto? = null,
     val loading: Boolean = false,
-    val error: String? = null,
+    val loadError: UiError? = null,
+    val error: UiError? = null,
 )
 
 @HiltViewModel
 class ShoppingAisleEditorViewModel @Inject constructor(
     private val shoppingRepo: ShoppingRepository,
+    serverStatus: ServerStatus,
     savedState: SavedStateHandle,
 ) : ViewModel() {
     private val storeId: String = checkNotNull(savedState["storeId"])
     private val _state = MutableStateFlow(ShoppingAisleEditorUi())
     val state: StateFlow<ShoppingAisleEditorUi> = _state.asStateFlow()
 
-    init { load() }
+    init {
+        viewModelScope.launch {
+            shoppingRepo.observeStores().collect { stores ->
+                _state.update { it.copy(store = stores.find { store -> store.id == storeId }) }
+            }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { load() } }
+        load()
+    }
 
     fun load() {
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.update { it.copy(loading = true, loadError = null) }
         viewModelScope.launch {
-            try {
-                val stores = shoppingRepo.listStores()
-                _state.value = _state.value.copy(
-                    store = stores.find { it.id == storeId },
-                    loading = false,
-                )
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(loading = false, error = t.message)
-            }
+            val failure = failureOf { shoppingRepo.refreshStores() }
+            _state.update { it.copy(loading = false, loadError = failure) }
         }
     }
 
-    fun createAisle(name: String, categorySlugs: List<String>) {
+    private fun change(send: suspend () -> Unit) {
         viewModelScope.launch {
-            try {
-                val position = (_state.value.store?.aisles?.maxOfOrNull { it.position } ?: -1) + 1
-                shoppingRepo.createAisle(storeId, name, position, categorySlugs)
-                load()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
+            val failure = failureOf(send)
+            _state.update { it.copy(error = failure) }
+            if (failure == null) load()
         }
     }
 
-    fun updateAisle(aisleId: String, name: String, categorySlugs: List<String>) {
-        viewModelScope.launch {
-            try {
-                shoppingRepo.updateAisle(storeId, aisleId, name = name, categorySlugs = categorySlugs)
-                load()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+    fun clearError() = _state.update { it.copy(error = null) }
+
+    fun createAisle(name: String, categorySlugs: List<String>) = change {
+        val position = (_state.value.store?.aisles?.maxOfOrNull { it.position } ?: -1) + 1
+        shoppingRepo.createAisle(storeId, name, position, categorySlugs)
     }
 
-    fun deleteAisle(aisleId: String) {
-        viewModelScope.launch {
-            try {
-                shoppingRepo.deleteAisle(storeId, aisleId)
-                _state.value = _state.value.copy(
-                    store = _state.value.store?.copy(
-                        aisles = _state.value.store!!.aisles.filter { it.id != aisleId }
-                    )
-                )
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+    fun updateAisle(aisleId: String, name: String, categorySlugs: List<String>) = change {
+        shoppingRepo.updateAisle(storeId, aisleId, name = name, categorySlugs = categorySlugs)
     }
 
-    fun moveAisleUp(aisleId: String) {
-        val aisles = _state.value.store?.aisles?.sortedBy { it.position } ?: return
-        val idx = aisles.indexOfFirst { it.id == aisleId }.takeIf { it > 0 } ?: return
-        val reordered = aisles.toMutableList().also { list ->
-            val tmp = list[idx]; list[idx] = list[idx - 1]; list[idx - 1] = tmp
-        }
-        viewModelScope.launch {
-            try {
-                shoppingRepo.reorderAisles(storeId, reordered.map { it.id })
-                load()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
-    }
+    fun deleteAisle(aisleId: String) = change { shoppingRepo.deleteAisle(storeId, aisleId) }
 
-    fun moveAisleDown(aisleId: String) {
-        val aisles = _state.value.store?.aisles?.sortedBy { it.position } ?: return
-        val idx = aisles.indexOfFirst { it.id == aisleId }.takeIf { it < aisles.lastIndex } ?: return
-        val reordered = aisles.toMutableList().also { list ->
-            val tmp = list[idx]; list[idx] = list[idx + 1]; list[idx + 1] = tmp
-        }
-        viewModelScope.launch {
-            try {
-                shoppingRepo.reorderAisles(storeId, reordered.map { it.id })
-                load()
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+    fun moveAisleUp(aisleId: String) = moveAisle(aisleId, by = -1)
+
+    fun moveAisleDown(aisleId: String) = moveAisle(aisleId, by = 1)
+
+    private fun moveAisle(aisleId: String, by: Int) {
+        val ids = _state.value.store?.aisles?.sortedBy { it.position }?.map { it.id }.orEmpty()
+        val from = ids.indexOf(aisleId)
+        if (from < 0 || from + by !in ids.indices) return
+        change { shoppingRepo.reorderAisles(storeId, (ids - aisleId).toMutableList().apply { add(from + by, aisleId) }) }
     }
 }
 
@@ -367,16 +363,22 @@ fun ShoppingAisleEditorScreen(
     var editAisle by remember { mutableStateOf<ShoppingAisleDto?>(null) }
     var confirmDeleteAisle by remember { mutableStateOf<ShoppingAisleDto?>(null) }
 
+    val snackbarHostState = rememberErrorSnackbar(ui.error, viewModel::clearError)
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(ui.store?.name ?: stringResource(R.string.aisles_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                    }
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(ui.store?.name ?: stringResource(R.string.aisles_title)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+                        }
+                    },
+                )
+                OfflineBanner()
+            }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateDialog = true }) {
@@ -386,7 +388,10 @@ fun ShoppingAisleEditorScreen(
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                ui.loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                ui.store == null && ui.loading ->
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                ui.store == null && ui.loadError != null ->
+                    LoadErrorMessage(ui.loadError!!, onRetry = viewModel::load, Modifier.align(Alignment.Center))
                 else -> {
                     val aisles = ui.store?.aisles?.sortedBy { it.position } ?: emptyList()
                     if (aisles.isEmpty()) {
@@ -433,11 +438,6 @@ fun ShoppingAisleEditorScreen(
                             }
                         }
                     }
-                }
-            }
-            if (ui.error != null) {
-                Snackbar(modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
-                    Text(ui.error!!)
                 }
             }
         }

@@ -328,4 +328,8 @@
     <string name="refused_reason_collection_deleted">コレクションは削除されています。</string>
     <string name="refused_reason_unreadable">保存された変更を読み取れませんでした。</string>
     <string name="refused_reason_other">サーバーからのメッセージ: %s</string>
+    <string name="offline_banner">サーバーに接続できません。このスマートフォンに保存されている内容を表示しています。</string>
+    <string name="offline_banner_shopping">サーバーに接続できません。保存されているリストを表示しています。チェックした項目は後で送信されます。</string>
+    <string name="offline_nothing_saved">サーバーに接続できません。このスマートフォンには、ここに表示できる保存データがありません。</string>
+    <string name="offline_not_saved">サーバーに接続できないため、保存されませんでした。接続できるときにもう一度お試しください。</string>
 </resources>

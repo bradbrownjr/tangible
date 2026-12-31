@@ -49,11 +49,12 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.pager.HorizontalPager
@@ -63,19 +64,27 @@ import androidx.compose.ui.platform.LocalDensity
 import io.github.bradbrownjr.tangible.data.remote.BarcodeLookupRequest
 import io.github.bradbrownjr.tangible.data.remote.CategoryDto
 import io.github.bradbrownjr.tangible.data.remote.CollectionDto
+import io.github.bradbrownjr.tangible.data.remote.ServerStatus
 import io.github.bradbrownjr.tangible.data.remote.ShoppingAisleDto
 import io.github.bradbrownjr.tangible.data.remote.ShoppingFeedEntryDto
-import io.github.bradbrownjr.tangible.data.remote.ShoppingItemPatchRequest
 import io.github.bradbrownjr.tangible.data.remote.ShoppingStoreDto
 import io.github.bradbrownjr.tangible.data.remote.TangibleApi
 import io.github.bradbrownjr.tangible.data.remote.PairCreateRequest
 import io.github.bradbrownjr.tangible.data.remote.UserListTypeDto
+import io.github.bradbrownjr.tangible.data.repo.CategoryRepository
 import io.github.bradbrownjr.tangible.data.repo.CollectionRepository
 import io.github.bradbrownjr.tangible.data.repo.ItemRepository
 import io.github.bradbrownjr.tangible.data.repo.ShoppingRepository
-import io.github.bradbrownjr.tangible.data.sync.NetworkMonitor
+import io.github.bradbrownjr.tangible.data.repo.putChanged
+import io.github.bradbrownjr.tangible.data.repo.refreshEach
+import io.github.bradbrownjr.tangible.ui.ChangeError
+import io.github.bradbrownjr.tangible.ui.LoadErrorMessage
+import io.github.bradbrownjr.tangible.ui.OfflineBanner
+import io.github.bradbrownjr.tangible.ui.UiError
+import io.github.bradbrownjr.tangible.ui.backOnline
+import io.github.bradbrownjr.tangible.ui.changeText
+import io.github.bradbrownjr.tangible.ui.toUiError
 import io.github.bradbrownjr.tangible.R
-import java.io.IOException
 import javax.inject.Inject
 
 enum class ListTypeWizardStep { CLOSED, PICK_PRESET, CONFIRM }
@@ -86,9 +95,13 @@ data class ShoppingListUi(
     val collections: Map<String, CollectionDto> = emptyMap(),
     val stores: List<ShoppingStoreDto> = emptyList(),
     val selectedStoreByType: Map<String, String?> = emptyMap(),
-    val loading: Boolean = false,
     val refreshing: Boolean = false,
-    val error: String? = null,
+    /** Why the last refresh failed. Only matters where nothing is saved. */
+    val loadError: UiError? = null,
+    /** Why the last change failed. */
+    val error: UiError? = null,
+    /** The add or edit dialog is sending. It stays open if that fails, and shows the error. */
+    val saving: Boolean = false,
     val updating: Set<String> = emptySet(),
     val showAddDialog: Boolean = false,
     val showStoreSelector: Boolean = false,
@@ -96,15 +109,10 @@ data class ShoppingListUi(
     val addDialogPreFillBrand: String = "",
     val addDialogPreFillNotes: String = "",
     val addDialogPreFillCategorySlug: String = "",
-    val impliedCollectionId: String? = null,
     val barcodeLookupLoading: Boolean = false,
     val addDialogBarcodeNotFound: Boolean = false,
-    val availableCategories: List<CategoryDto> = emptyList(),
     val editingEntry: ShoppingFeedEntryDto? = null,
-    val isOnline: Boolean = true,
     val viewMode: ShoppingViewMode = ShoppingViewMode.LIST,
-    val allItems: List<ShoppingFeedEntryDto> = emptyList(),
-    val allItemsLoading: Boolean = false,
     val customListTypes: List<UserListTypeDto> = emptyList(),
     val countByType: Map<String, Int> = emptyMap(),
     val listTypeWizardStep: ListTypeWizardStep = ListTypeWizardStep.CLOSED,
@@ -121,62 +129,121 @@ class ShoppingListViewModel @Inject constructor(
     private val collectionRepo: CollectionRepository,
     private val itemsRepo: ItemRepository,
     private val api: TangibleApi,
-    private val networkMonitor: NetworkMonitor,
+    private val categoryRepo: CategoryRepository,
+    serverStatus: ServerStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ShoppingListUi())
     val state: StateFlow<ShoppingListUi> = _state.asStateFlow()
 
+    /** The saved lists, by type. */
+    private var feeds: Map<String, List<ShoppingFeedEntryDto>> = emptyMap()
+
+    /** Entries just checked off, until the saved lists are without them too. */
+    private var checkedOff: Set<String> = emptySet()
+
+    private var refreshJob: Job? = null
+
+    /** Goes up when a dialog opens or closes, so that a slow save closes only its own. */
+    private var dialog = 0
+
     init {
-        refresh()
-        loadCustomTypes()
         viewModelScope.launch {
-            networkMonitor.isOnline.collect { online ->
-                _state.value = _state.value.copy(isOnline = online)
+            shoppingRepo.observeFeeds().collect { saved ->
+                feeds = saved
+                val ids = saved.values.flatten().mapTo(mutableSetOf()) { it.id }
+                checkedOff = checkedOff intersect ids
+                showEntries()
+            }
+        }
+        viewModelScope.launch {
+            shoppingRepo.observeListTypes().collect { types -> _state.update { it.copy(customListTypes = types) } }
+        }
+        viewModelScope.launch {
+            shoppingRepo.observeStores().collect { stores -> _state.update { it.copy(stores = stores) } }
+        }
+        viewModelScope.launch {
+            collectionRepo.observe().collect { list ->
+                _state.update { it.copy(collections = list.associateBy { c -> c.id }) }
+            }
+        }
+        viewModelScope.launch {
+            categoryRepo.observe().collect { cats ->
+                _state.update { it.copy(listTypePresets = cats.filter { cat -> cat.parent_id == null }) }
+            }
+        }
+        viewModelScope.launch { serverStatus.backOnline.collect { refresh() } }
+        refresh()
+    }
+
+    private fun showEntries() = _state.update { s ->
+        s.copy(
+            items = feeds[s.listType].orEmpty().filter { it.id !in checkedOff },
+            countByType = feeds.mapValues { (_, entries) -> entries.count { it.id !in checkedOff } },
+        )
+    }
+
+    /** Asks the server for the open list, or for all of them on the overview, and what goes with it. */
+    fun refresh() {
+        val listType = _state.value.listType
+        load {
+            val list: suspend () -> Unit =
+                if (listType.isEmpty()) ({ shoppingRepo.refresh() }) else ({ shoppingRepo.refreshFeed(listType) })
+            val names: suspend () -> Unit = {
+                if (listType.isNotEmpty()) {
+                    shoppingRepo.refreshListTypes()
+                    shoppingRepo.refreshStores()
+                }
+            }
+            refreshEach(listOf<suspend () -> Unit>(list, names, { collectionRepo.refresh() }, { categoryRepo.refresh() }))
+        }
+    }
+
+    private fun load(refresh: suspend () -> Unit) {
+        refreshJob?.cancel()
+        _state.update { it.copy(refreshing = true, loadError = null) }
+        refreshJob = viewModelScope.launch {
+            val failure = try {
+                refresh()
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                t.toUiError()
+            }
+            _state.update { it.copy(refreshing = false, loadError = failure) }
+        }
+    }
+
+    /** Sends a change. The saved copy, and so the screen, follows when it worked. */
+    private fun change(send: suspend () -> Unit) {
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            try {
+                send()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.toUiError()) }
             }
         }
     }
 
-    fun loadCustomTypes() {
-        viewModelScope.launch {
-            try {
-                val types = api.listUserListTypes()
-                val cats = try { api.listCategories().filter { it.parent_id == null } } catch (_: Throwable) { emptyList() }
-                _state.value = _state.value.copy(customListTypes = types, listTypePresets = cats)
-            } catch (_: Throwable) { /* non-fatal */ }
-        }
+    private fun newDialog() {
+        dialog++
+        _state.update { it.copy(saving = false, error = null) }
     }
 
-    fun refresh() = load(isRefresh = false)
-    fun pullRefresh() = load(isRefresh = true)
-
-    private fun load(isRefresh: Boolean) {
-        val listType = _state.value.listType
-        if (isRefresh) {
-            _state.value = _state.value.copy(refreshing = true, error = null)
-        } else {
-            _state.value = _state.value.copy(loading = true, error = null)
-        }
-        viewModelScope.launch {
+    /** [change] for a dialog. [done] closes it, unless the user already did. */
+    private fun save(done: () -> Unit, send: suspend () -> Unit) {
+        if (_state.value.saving) return
+        val own = dialog
+        _state.update { it.copy(saving = true) }
+        change {
             try {
-                val items = shoppingRepo.feed(listType.takeIf { it.isNotBlank() })
-                val collections = collectionRepo.list()
-                val stores = shoppingRepo.listStores()
-                val impliedCollectionId = resolveImpliedCollection(listType, collections)
-                val rootCategories = try {
-                    api.listCategories().filter { it.parent_id == null }
-                } catch (_: Throwable) { emptyList() }
-                val checkedIds = _state.value.updating
-                _state.value = _state.value.copy(
-                    items = items.filter { it.id !in checkedIds },
-                    collections = collections.associateBy { it.id },
-                    stores = stores,
-                    impliedCollectionId = impliedCollectionId,
-                    availableCategories = rootCategories,
-                    loading = false,
-                    refreshing = false,
-                )
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(loading = false, refreshing = false, error = t.message)
+                send()
+                if (own == dialog) done()
+            } finally {
+                if (own == dialog) _state.update { it.copy(saving = false) }
             }
         }
     }
@@ -198,6 +265,7 @@ class ShoppingListViewModel @Inject constructor(
     }
 
     fun showAddDialog() {
+        newDialog()
         _state.value = _state.value.copy(showAddDialog = true)
     }
 
@@ -209,41 +277,36 @@ class ShoppingListViewModel @Inject constructor(
     }
 
     fun dismissAddDialog() {
+        newDialog()
         _state.value = _state.value.copy(showAddDialog = false, addDialogPreFillName = "", addDialogPreFillBrand = "", addDialogPreFillNotes = "", addDialogPreFillCategorySlug = "", addDialogBarcodeNotFound = false)
     }
 
     fun setListType(type: String) {
         if (_state.value.listType == type) return
-        _state.value = _state.value.copy(listType = type, items = emptyList())
-        load(isRefresh = false)
+        _state.update { it.copy(listType = type) }
+        showEntries()
+        // This stops a refresh that is still busy, so it has to do that one's work too.
+        if (refreshJob?.isActive == true) refresh() else load { shoppingRepo.refreshFeed(type) }
     }
 
-    fun loadAllItems() {
-        if (_state.value.allItemsLoading) return
-        _state.value = _state.value.copy(allItemsLoading = true)
-        val allTypes = _state.value.customListTypes.map { it.slug }
-        viewModelScope.launch {
-            try {
-                val results = allTypes.map { type ->
-                    async { shoppingRepo.feed(type) }
-                }.awaitAll().flatten()
-                val countByType = _state.value.customListTypes.associate { lt ->
-                    lt.slug to results.count { it.list_type == lt.slug }
-                }
-                _state.value = _state.value.copy(allItems = results, allItemsLoading = false, countByType = countByType)
-            } catch (_: Throwable) {
-                _state.value = _state.value.copy(allItemsLoading = false)
-            }
-        }
+    /** Back to the overview. */
+    fun showAllLists() {
+        if (_state.value.listType.isEmpty()) return
+        _state.update { it.copy(listType = "") }
+        showEntries()
+        refresh()
     }
 
     fun openListTypeWizard() {
+        newDialog()
         _state.value = _state.value.copy(listTypeWizardStep = ListTypeWizardStep.PICK_PRESET, listTypePreset = null, listTypeName = "")
     }
     fun closeListTypeWizard() {
+        newDialog()
         _state.value = _state.value.copy(listTypeWizardStep = ListTypeWizardStep.CLOSED)
     }
     fun backListTypeWizard() {
+        newDialog()
         _state.value = _state.value.copy(listTypeWizardStep = ListTypeWizardStep.PICK_PRESET, listTypePreset = null)
     }
     fun pickListTypePreset(cat: CategoryDto?) {
@@ -257,45 +320,24 @@ class ShoppingListViewModel @Inject constructor(
         val s = _state.value
         val name = s.listTypeName.trim()
         if (name.isEmpty()) return
-        viewModelScope.launch {
-            try {
-                val result = api.createPair(PairCreateRequest(label = name, category_slug = s.listTypePreset?.slug))
-                _state.value = _state.value.copy(
-                    customListTypes = _state.value.customListTypes + result.list_type,
-                    listTypeWizardStep = ListTypeWizardStep.CLOSED,
-                )
-                onSuccess(result.list_type.slug)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message, listTypeWizardStep = ListTypeWizardStep.CLOSED)
-            }
+        var slug = ""
+        save(done = { closeListTypeWizard(); onSuccess(slug) }) {
+            slug = api.createPair(PairCreateRequest(label = name, category_slug = s.listTypePreset?.slug)).list_type.slug
+            refresh()
         }
     }
 
-    fun deleteCustomType(typeId: String) {
-        viewModelScope.launch {
-            try {
-                api.deleteUserListType(typeId)
-                val removed = _state.value.customListTypes.find { it.id == typeId }
-                _state.value = _state.value.copy(
-                    customListTypes = _state.value.customListTypes.filter { it.id != typeId },
-                )
-                if (removed != null && _state.value.listType == removed.slug) {
-                    setListType("")
-                }
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
-            }
-        }
+    fun deleteCustomType(typeId: String) = change {
+        val removed = _state.value.customListTypes.find { it.id == typeId }
+        shoppingRepo.deleteListType(typeId)
+        if (removed != null && _state.value.listType == removed.slug) showAllLists() else refresh()
     }
 
-    /** Returns the ID of the implied collection for [listType], using the linked collection from the paired list type. */
-    private suspend fun resolveImpliedCollection(
-        listType: String,
-        collections: List<CollectionDto>,
-    ): String? {
-        if (listType.isEmpty()) return collections.firstOrNull()?.id
-        val matched = _state.value.customListTypes.find { it.slug == listType }
-        return matched?.linked_collection_id ?: collections.firstOrNull()?.id
+    /** The collection paired with the open list, or else the first one. */
+    private fun impliedCollectionId(): String? {
+        val s = _state.value
+        return s.customListTypes.find { it.slug == s.listType }?.linked_collection_id
+            ?: s.collections.values.firstOrNull()?.id
     }
 
     fun onBarcode(barcode: String) {
@@ -338,64 +380,49 @@ class ShoppingListViewModel @Inject constructor(
         newCollectionName: String? = null,
         newCollectionCategorySlug: String? = null,
     ) {
-        _state.value = _state.value.copy(showAddDialog = false, addDialogPreFillName = "", addDialogPreFillBrand = "", addDialogPreFillNotes = "", addDialogPreFillCategorySlug = "")
-        viewModelScope.launch {
-            try {
-                val collId = when {
-                    collectionId != null -> collectionId
-                    newCollectionName != null -> collectionRepo.create(
-                        name = newCollectionName,
-                        defaultCategorySlug = newCollectionCategorySlug,
-                    ).id
-                    else -> _state.value.impliedCollectionId ?: return@launch
-                }
-                shoppingRepo.addItem(
-                    collectionId = collId,
-                    name = name,
-                    quantity = quantity,
-                    brand = brand?.takeIf { it.isNotBlank() },
-                    notes = notes?.takeIf { it.isNotBlank() },
-                    categorySlug = categorySlug?.takeIf { it.isNotBlank() },
-                    listType = _state.value.listType,
-                )
-                load(isRefresh = false)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = t.message)
+        val listType = _state.value.listType
+        save(done = ::dismissAddDialog) {
+            val collId = when {
+                collectionId != null -> collectionId
+                newCollectionName != null -> collectionRepo.create(
+                    name = newCollectionName,
+                    defaultCategorySlug = newCollectionCategorySlug,
+                ).id
+                else -> impliedCollectionId() ?: throw IllegalStateException()
             }
+            shoppingRepo.addItem(
+                collectionId = collId,
+                name = name,
+                quantity = quantity,
+                brand = brand?.takeIf { it.isNotBlank() },
+                notes = notes?.takeIf { it.isNotBlank() },
+                categorySlug = categorySlug?.takeIf { it.isNotBlank() },
+                listType = listType,
+            )
         }
     }
 
     fun startEdit(entry: ShoppingFeedEntryDto) {
-        if (entry.id.startsWith("item:")) return  // depleted-item virtual entries are read-only
+        if (entry.depletedItemId() != null) return // only the server's own entry for the item
+        newDialog()
         _state.value = _state.value.copy(editingEntry = entry)
     }
 
     fun dismissEdit() {
+        newDialog()
         _state.value = _state.value.copy(editingEntry = null)
     }
 
     fun saveEdit(entry: ShoppingFeedEntryDto, name: String, quantity: Int, brand: String?, notes: String?, categorySlug: String?) {
-        _state.value = _state.value.copy(editingEntry = null, updating = _state.value.updating + entry.id)
-        viewModelScope.launch {
-            try {
-                api.patchShoppingItem(
-                    entry.id,
-                    ShoppingItemPatchRequest(
-                        name = name.trim(),
-                        quantity = quantity,
-                        brand = brand?.takeIf { it.isNotBlank() },
-                        notes = notes?.takeIf { it.isNotBlank() },
-                        category_slug = categorySlug?.takeIf { it.isNotBlank() },
-                    )
-                )
-                _state.value = _state.value.copy(updating = _state.value.updating - entry.id)
-                load(isRefresh = false)
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    error = t.message,
-                    updating = _state.value.updating - entry.id,
-                )
-            }
+        val changes = buildMap<String, Any?> {
+            putChanged("name", name, entry.name)
+            if (quantity != entry.quantity) put("quantity", quantity)
+            putChanged("brand", brand, entry.brand)
+            putChanged("notes", notes, entry.notes)
+            putChanged("category_slug", categorySlug, entry.category_slug)
+        }
+        save(done = ::dismissEdit) {
+            if (changes.isNotEmpty()) shoppingRepo.updateFields(entry.id, entry.list_type, changes)
         }
     }
 
@@ -404,28 +431,21 @@ class ShoppingListViewModel @Inject constructor(
      *  If offline, the repository queues the mutation — no rollback, no error banner. */
     fun checkItem(entryId: String) {
         val entry = _state.value.items.find { it.id == entryId } ?: return
-        _state.value = _state.value.copy(
-            items = _state.value.items.filter { it.id != entryId },
-            updating = _state.value.updating + entryId,
-        )
-        viewModelScope.launch {
+        checkedOff = checkedOff + entryId
+        showEntries()
+        change {
             try {
-                if (entryId.startsWith("item:")) {
-                    shoppingRepo.restockDepletedItem(entryId.removePrefix("item:"), entry.name, entry.quantity)
+                val itemId = entry.depletedItemId()
+                if (itemId != null) {
+                    shoppingRepo.restockDepletedItem(itemId, entry.name, entry.quantity)
                 } else {
                     shoppingRepo.purchaseItem(entryId, entry.name)
                 }
-                _state.value = _state.value.copy(updating = _state.value.updating - entryId)
-            } catch (t: IOException) {
-                // The repository already queued the mutation; keep the optimistic removal.
-                _state.value = _state.value.copy(updating = _state.value.updating - entryId)
             } catch (t: Throwable) {
-                // Real error (auth failure, server rejection, etc.): rollback.
-                _state.value = _state.value.copy(
-                    items = listOf(entry) + _state.value.items,
-                    updating = _state.value.updating - entryId,
-                    error = t.message,
-                )
+                // Refused by the server, so it goes back on the list.
+                checkedOff = checkedOff - entryId
+                showEntries()
+                throw t
             }
         }
     }
@@ -435,29 +455,30 @@ class ShoppingListViewModel @Inject constructor(
     }
 
     fun deleteItem(entryId: String) {
-        _state.value = _state.value.copy(updating = _state.value.updating + entryId)
-        viewModelScope.launch {
+        val entry = _state.value.items.find { it.id == entryId } ?: return
+        _state.update { it.copy(updating = it.updating + entryId) }
+        change {
             try {
-                if (entryId.startsWith("item:")) {
-                    // Depleted-item virtual entry: clearing the depleted flag on the
-                    // underlying Item removes it from the synthetic feed.
-                    itemsRepo.update(entryId.removePrefix("item:"), depleted = false)
+                val itemId = entry.depletedItemId()
+                if (itemId != null) {
+                    // An out-of-stock item is on the list until it is marked as in stock.
+                    itemsRepo.update(itemId, depleted = false)
+                    shoppingRepo.forgetDepletedItem(itemId)
                 } else {
                     shoppingRepo.deleteItem(entryId)
                 }
-                _state.value = _state.value.copy(
-                    items = _state.value.items.filter { it.id != entryId },
-                    updating = _state.value.updating - entryId,
-                )
-            } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    error = t.message,
-                    updating = _state.value.updating - entryId,
-                )
+            } finally {
+                _state.update { it.copy(updating = it.updating - entryId) }
             }
         }
     }
 }
+
+/**
+ * The item, if the entry is on the list because that item is out of stock. An
+ * entry somebody added can have an item too, but is itself what gets purchased.
+ */
+private fun ShoppingFeedEntryDto.depletedItemId(): String? = source.item_id.takeIf { source.kind == "depleted_item" }
 
 // ---------------------------------------------------------------------------
 // Aisle-sort helpers
@@ -531,9 +552,12 @@ fun ShoppingListScreen(
     }
 
     // Show errors as snackbars and clear the state so they don't re-fire.
-    LaunchedEffect(ui.error) {
-        ui.error?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+    // Open dialogs cover the snackbar and show the error themselves.
+    val dialogOpen = ui.showAddDialog || ui.editingEntry != null || ui.listTypeWizardStep != ListTypeWizardStep.CLOSED
+    val errorText = ui.error?.takeIf { !dialogOpen }?.changeText()
+    LaunchedEffect(errorText) {
+        if (errorText != null) {
+            snackbarHostState.showSnackbar(errorText)
             viewModel.clearError()
         }
     }
@@ -627,7 +651,7 @@ fun ShoppingListScreen(
         LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
             if (!pagerState.isScrollInProgress) {
                 when (val page = pagerState.currentPage) {
-                    0 -> viewModel.loadAllItems()
+                    0 -> viewModel.showAllLists()
                     else -> {
                         val ci = page - 1
                         if (ci < ui.customListTypes.size) viewModel.setListType(ui.customListTypes[ci].slug)
@@ -636,7 +660,7 @@ fun ShoppingListScreen(
             }
         }
         // Sync ViewModel → pager when tab is tapped
-        LaunchedEffect(ui.listType) {
+        LaunchedEffect(ui.listType, ui.customListTypes) {
             val ci = ui.customListTypes.indexOfFirst { it.slug == ui.listType }
             val targetPage = if (ci >= 0) ci + 1 else 0
             if (pagerState.currentPage != targetPage) {
@@ -644,19 +668,7 @@ fun ShoppingListScreen(
             }
         }
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            // Offline banner
-            if (!ui.isOnline) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.offline_banner),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            OfflineBanner(R.string.offline_banner_shopping)
             // List type tabs — "+" placed right after the last tab inside the row
             ScrollableTabRow(
                 selectedTabIndex = pagerState.currentPage,
@@ -666,7 +678,6 @@ fun ShoppingListScreen(
                 Tab(
                     selected = pagerState.currentPage == 0,
                     onClick = {
-                        viewModel.loadAllItems()
                         coroutineScope.launch { pagerState.animateScrollToPage(0) }
                     },
                     text = { Text(stringResource(R.string.tab_all)) },
@@ -726,11 +737,19 @@ fun ShoppingListScreen(
                 }
             }
         PullToRefreshBox(
-                isRefreshing = if (page == 0) ui.allItemsLoading else ui.refreshing,
-                onRefresh = { if (page == 0) viewModel.loadAllItems() else viewModel.pullRefresh() },
+                isRefreshing = ui.refreshing,
+                onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                if (page == 0) {
+                if (page == 0 && ui.customListTypes.isEmpty() && ui.loadError != null) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                                LoadErrorMessage(ui.loadError!!, onRetry = viewModel::refresh)
+                            }
+                        }
+                    }
+                } else if (page == 0) {
                     // Home page: card grid of list types
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
@@ -756,7 +775,7 @@ fun ShoppingListScreen(
                 // Empty/loading branches must be inside a LazyColumn so PullToRefreshBox
                 // can receive the nested-scroll pull gesture (a plain Box does not dispatch it).
                 when {
-                    ui.loading -> {
+                    ui.refreshing && ui.items.isEmpty() -> {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             item {
                                 Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
@@ -765,11 +784,13 @@ fun ShoppingListScreen(
                             }
                         }
                     }
-                    ui.items.isEmpty() && !ui.loading -> {
+                    ui.items.isEmpty() -> {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             item {
                                 Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                    Column(
+                                    ui.loadError?.let { error ->
+                                        LoadErrorMessage(error, onRetry = viewModel::refresh)
+                                    } ?: Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -908,7 +929,9 @@ fun ShoppingListScreen(
             collections = allCollections,
             initialCollectionId = allCollections.find { it.name.equals("Wish List", ignoreCase = true) }?.id
                 ?: allCollections.firstOrNull()?.id,
-            availableCategories = ui.availableCategories,
+            availableCategories = ui.listTypePresets,
+            saving = ui.saving,
+            error = ui.error,
             onDismiss = { viewModel.dismissAddDialog() },
             onAdd = { itemName, qty, itemBrand, itemNotes, catSlug, collId, newCollName, newCollCatSlug ->
                 viewModel.addItem(itemName, qty, itemBrand, itemNotes, catSlug, collId, newCollName, newCollCatSlug)
@@ -949,18 +972,21 @@ fun ShoppingListScreen(
             onDismissRequest = { viewModel.closeListTypeWizard() },
             title = { Text(stringResource(R.string.create_list_type_title)) },
             text = {
-                OutlinedTextField(
-                    value = ui.listTypeName,
-                    onValueChange = { viewModel.setListTypeName(it) },
-                    label = { Text(stringResource(R.string.create_list_type_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column {
+                    OutlinedTextField(
+                        value = ui.listTypeName,
+                        onValueChange = { viewModel.setListTypeName(it) },
+                        label = { Text(stringResource(R.string.create_list_type_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChangeError(ui.error)
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = { viewModel.createCustomType { slug -> viewModel.setListType(slug) } },
-                    enabled = ui.listTypeName.isNotBlank(),
+                    enabled = ui.listTypeName.isNotBlank() && !ui.saving,
                 ) { Text(stringResource(R.string.create)) }
             },
             dismissButton = { TextButton(onClick = { viewModel.backListTypeWizard() }) { Text(stringResource(R.string.cd_back)) } },
@@ -971,6 +997,8 @@ fun ShoppingListScreen(
         EditShoppingItemDialog(
             entry = entry,
             listType = ui.listType,
+            saving = ui.saving,
+            error = ui.error,
             onDismiss = { viewModel.dismissEdit() },
             onSave = { name, qty, brand, notes, catSlug -> viewModel.saveEdit(entry, name, qty, brand, notes, catSlug) },
         )
@@ -1190,6 +1218,8 @@ private fun AddShoppingItemDialog(
     collections: List<CollectionDto> = emptyList(),
     initialCollectionId: String? = null,
     availableCategories: List<CategoryDto> = emptyList(),
+    saving: Boolean,
+    error: UiError?,
     onDismiss: () -> Unit,
     onAdd: (name: String, quantity: Int, brand: String?, notes: String?, itemCategorySlug: String?, collectionId: String?, newCollectionName: String?, newCollectionCategorySlug: String?) -> Unit,
 ) {
@@ -1221,6 +1251,7 @@ private fun AddShoppingItemDialog(
         title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ChangeError(error)
                 if (barcodeNotFound) {
                     Text(
                         stringResource(R.string.barcode_not_found_hint),
@@ -1383,7 +1414,7 @@ private fun AddShoppingItemDialog(
                         }
                     }
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && !saving,
             ) { Text(stringResource(R.string.add)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
@@ -1395,6 +1426,8 @@ private fun AddShoppingItemDialog(
 private fun EditShoppingItemDialog(
     entry: ShoppingFeedEntryDto,
     listType: String = "groceries",
+    saving: Boolean,
+    error: UiError?,
     onDismiss: () -> Unit,
     onSave: (name: String, quantity: Int, brand: String?, notes: String?, categorySlug: String?) -> Unit,
 ) {
@@ -1411,6 +1444,7 @@ private fun EditShoppingItemDialog(
         title = { Text(stringResource(R.string.edit_item)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ChangeError(error)
                 OutlinedTextField(
                     value = brand,
                     onValueChange = { brand = it },
@@ -1488,7 +1522,7 @@ private fun EditShoppingItemDialog(
                         )
                     }
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && !saving,
             ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
