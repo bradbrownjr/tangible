@@ -1,6 +1,6 @@
 {
     "name": "tangible-web",
-    "version": "0.25.99",
+    "version": "0.26.0",
     "private": true,
     "type": "module",
     "imports": {
