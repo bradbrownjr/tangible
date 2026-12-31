@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DBSession
 
 from tangible.auth.deps import AuthContext, collection_role, require_user
@@ -352,6 +352,8 @@ def _build_alerts(
         .where(
             Chore.next_due_at.isnot(None),
             Chore.next_due_at <= horizon,
+            # Done and no longer repeating. The list of chores leaves it out too.
+            or_(Chore.interval_days.isnot(None), Chore.last_completed_at.is_(None)),
             (
                 Chore.collection_id.in_(readable_collection_ids)
                 | (

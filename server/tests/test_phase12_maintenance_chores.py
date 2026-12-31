@@ -157,6 +157,23 @@ def test_chore_in_alerts(client) -> None:
     assert matching["severity"] == "critical"  # past due
 
 
+def test_chore_that_no_longer_repeats_has_no_alert(client) -> None:
+    """It is off the list of chores, so nobody could complete it."""
+    cid = _setup(client, "stopper")
+    chore = _new_chore(client, cid, interval_days=7, next_due_at=_ago(days=1).isoformat())
+    client.post(f"/api/chores/{chore['id']}/complete", headers={"Idempotency-Key": ""})
+    alerts = client.get("/api/alerts?within_days=30").json()
+    assert [a["id"] for a in alerts] == [f"chore-{chore['id']}"]
+    client.patch(f"/api/chores/{chore['id']}", json={"interval_days": None})
+    assert client.get(f"/api/collections/{cid}/chores").json() == []
+    assert client.get("/api/alerts?within_days=30").json() == []
+
+    # An empty key is no key.
+    other = _new_chore(client, cid)
+    r = client.post(f"/api/chores/{other['id']}/complete", headers={"Idempotency-Key": ""})
+    assert r.status_code == 200, r.text
+
+
 def test_chore_viewer_cannot_write(client) -> None:
     """Viewer can read chores but not create/complete/delete."""
     cid = _setup(client, "choreowner")

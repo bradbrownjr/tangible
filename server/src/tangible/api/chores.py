@@ -229,6 +229,8 @@ def complete_chore(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _check_chore_auth(db, auth, chore, _EDITOR_ROLES)
     if _is_replayed_completion(db, idempotency_key, chore_id):
+        # The first request may have been saved after the chore was read above.
+        db.refresh(chore)
         return ChoreRead.model_validate(chore)
     p = payload or ChoreCompletePayload()
     # Everything below looks at the moment the chore was done. For a completion
@@ -280,7 +282,7 @@ def complete_chore(
             chore_id=chore_id,
             completed_at=done_at,
             completed_by_user_id=auth.user.id,
-            idempotency_key=idempotency_key,
+            idempotency_key=idempotency_key or None,
             **p.model_dump(exclude={"completed_at"}),
         )
     )
