@@ -38,6 +38,10 @@ def _safe_filename(name: str) -> str:
 router = APIRouter(prefix="/collections", tags=["collections"])
 
 
+def _with_role(collection: Collection, role: str | None) -> CollectionRead:
+    return CollectionRead.model_validate(collection).model_copy(update={"my_role": role})
+
+
 @router.get("", response_model=list[CollectionRead])
 def list_collections(
     db: DBSession = Depends(get_session),
@@ -58,7 +62,18 @@ def list_collections(
         .distinct()
         .order_by(Collection.name)
     )
-    return [CollectionRead.model_validate(c) for c in db.scalars(stmt)]
+    memberships = select(CollectionMembership.collection_id, CollectionMembership.role).where(
+        CollectionMembership.user_id == auth.user.id
+    )
+    roles = {collection_id: role for collection_id, role in db.execute(memberships)}
+    return [
+        _with_role(
+            c,
+            # Same rule as collection_role(), without a query for each collection.
+            "owner" if auth.user.is_admin or c.owner_id == auth.user.id else roles[c.id],
+        )
+        for c in db.scalars(stmt)
+    ]
 
 
 @router.post("", response_model=CollectionRead, status_code=status.HTTP_201_CREATED)
@@ -73,7 +88,7 @@ def create_collection(
     _do_scaffold(db, collection.id, collection.default_category_slug, auth.user.id)
     db.commit()
     db.refresh(collection)
-    return CollectionRead.model_validate(collection)
+    return _with_role(collection, "owner")
 
 
 @router.get("/{collection_id}", response_model=CollectionRead)
@@ -85,8 +100,7 @@ def get_collection(
     collection = db.get(Collection, collection_id)
     if collection is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    role = collection_role(db, auth.user, collection_id)
-    return CollectionRead.model_validate(collection).model_copy(update={"my_role": role})
+    return _with_role(collection, collection_role(db, auth.user, collection_id))
 
 
 @router.patch("/{collection_id}", response_model=CollectionRead)
@@ -103,7 +117,7 @@ def update_collection(
         setattr(collection, key, value)
     db.commit()
     db.refresh(collection)
-    return CollectionRead.model_validate(collection)
+    return _with_role(collection, "owner")
 
 
 @router.delete("/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)

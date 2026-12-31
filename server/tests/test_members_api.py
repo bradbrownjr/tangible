@@ -175,3 +175,30 @@ def test_editor_can_modify_items_viewer_cannot(client) -> None:
     _login(client, "carol")
     assert client.get(f"/api/items/{iid}").status_code == 200
     assert client.patch(f"/api/items/{iid}", json={"condition": "Poor"}).status_code == 403
+
+
+def test_collections_tell_the_users_own_role(client) -> None:
+    for name in ("alice", "bob", "carol"):
+        _register(client, name)
+    # The first account is the admin, so use the others.
+    _login(client, "bob")
+    created = client.post("/api/collections", json={"name": "Movies"}).json()
+    assert created["my_role"] == "owner"
+    cid = created["id"]
+    client.post(
+        f"/api/collections/{cid}/members", json={"user_identifier": "carol", "role": "editor"}
+    )
+    client.post(
+        f"/api/collections/{cid}/members", json={"user_identifier": "alice", "role": "viewer"}
+    )
+    assert [c["my_role"] for c in client.get("/api/collections").json()] == ["owner"]
+    patched = client.patch(f"/api/collections/{cid}", json={"name": "Films"})
+    assert patched.json()["my_role"] == "owner"
+    _logout(client)
+
+    for name in ("carol", "alice"):
+        _login(client, name)
+        listed = client.get("/api/collections").json()[0]["my_role"]
+        assert listed == client.get(f"/api/collections/{cid}").json()["my_role"]
+        assert listed == {"carol": "editor", "alice": "owner"}[name]
+        _logout(client)
